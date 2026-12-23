@@ -16,18 +16,22 @@ http.createServer((req, res) => {
   if (req.method !== 'POST' || req.url !== '/api/chat') return send(res, 404, { error: 'Не найдено' });
   let body = '';
   req.setEncoding('utf8');
-  req.on('data', d => { body += d; if (body.length > 100000) req.destroy(); });
+  req.on('data', d => { body += d; if (body.length > 8000000) req.destroy(); });
   req.on('end', async () => {
     try {
       if (!KEY) return send(res, 500, { error: 'На сервере не задан GROQ_API_KEY.' });
       const { model, messages } = JSON.parse(body);
-      const clean = messages
-        .filter(m => ['user', 'assistant'].includes(m.role) && typeof m.content === 'string')
-        .map(({ role, content }) => ({ role, content }));
+      const list = messages.filter(m => ['user', 'assistant'].includes(m.role) && typeof m.content === 'string');
+      // Отправляем только последнее фото: у бесплатного тарифа мало токенов
+      const photo = list.findLast(m => m.role === 'user' && typeof m.img === 'string' && m.img.startsWith('data:image/jpeg;base64,'));
+      const clean = list.map(m => ({
+        role: m.role,
+        content: m === photo ? [{ type: 'text', text: m.content }, { type: 'image_url', image_url: { url: m.img } }] : m.content
+      }));
       const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
         method: 'POST',
         headers: { Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: MODELS[model] || MODELS.smart, messages: [{ role: 'system', content: SYSTEM }, ...clean] })
+        body: JSON.stringify({ model: photo ? MODELS.qwen : MODELS[model] || MODELS.smart, messages: [{ role: 'system', content: SYSTEM }, ...clean] })
       });
       if (!r.ok) {
         console.error(r.status, await r.text());
