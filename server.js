@@ -18,6 +18,28 @@ const send = (res, code, data) => {
   res.end(JSON.stringify(data));
 };
 
+const GAME = 'Ты делаешь браузерные игры. Верни только один полный HTML-файл со встроенными CSS и JavaScript, без пояснений. Без внешних библиотек, картинок и localStorage. Управление мышью, касанием и клавиатурой. Тёмное яркое оформление, кнопка перезапуска. Код компактный, не больше 250 строк.';
+
+async function makeGame(res, idea, code) {
+  const content = code ? 'Вот игра:\n' + code + '\n\nИзмени так: ' + idea + '\nВерни весь файл целиком.' : idea;
+  // Бесплатный тариф: около 8000 токенов в минуту на запрос вместе с ответом
+  const room = 7600 - Math.ceil((GAME.length + content.length) / 3);
+  if (room < Math.ceil(code.length / 3) + 500) return send(res, 413, { error: 'Игра стала слишком большой для бесплатного тарифа. Нажми «Новая».' });
+  const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: MODELS.smart, reasoning_effort: 'low', max_completion_tokens: room, messages: [{ role: 'system', content: GAME }, { role: 'user', content }] })
+  });
+  if (!r.ok) {
+    console.error(r.status, await r.text());
+    return send(res, 502, { error: r.status === 429 || r.status === 413 ? 'Лимит исчерпан, подожди минуту.' : 'Ошибка модели: ' + r.status });
+  }
+  const choice = (await r.json()).choices[0];
+  const found = choice.message.content.match(/(<!doctype html|<html)[\s\S]*<\/html>/i);
+  if (choice.finish_reason === 'length' || !found) return send(res, 502, { error: 'Игра не поместилась целиком. Попроси что-нибудь попроще.' });
+  send(res, 200, { text: found[0] });
+}
+
 http.createServer((req, res) => {
   if (req.method === 'GET' && req.url === '/') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
@@ -38,8 +60,9 @@ http.createServer((req, res) => {
   req.on('end', async () => {
     try {
       if (!KEY) return send(res, 500, { error: 'На сервере не задан GROQ_API_KEY.' });
-      const { pass, model, messages } = JSON.parse(body);
+      const { pass, model, messages, mode, code } = JSON.parse(body);
       if (PASSWORD && pass !== PASSWORD) return send(res, 401, { error: 'Неверный пароль.' });
+      if (mode === 'game') return await makeGame(res, String(messages[0].content), String(code || ''));
       const list = messages.filter(m => ['user', 'assistant'].includes(m.role) && typeof m.content === 'string');
       // Отправляем только последнее фото: у бесплатного тарифа мало токенов
       const photo = list.findLast(m => m.role === 'user' && typeof m.img === 'string' && m.img.startsWith('data:image/jpeg;base64,'));

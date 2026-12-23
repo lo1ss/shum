@@ -40,14 +40,24 @@ nav button[aria-pressed=true]{background:var(--sun);color:#000}
 .m img{display:block;max-width:100%;max-height:240px;border-radius:14px;margin-bottom:6px}
 #pic[data-on]{background:var(--sun);color:#000}
 .copy{align-self:flex-start;flex:none;font-size:13px;padding:5px 12px;margin-top:-4px}
+#games{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding-top:10px}
+#frame{flex:1;min-height:320px;width:100%;border:0;border-radius:18px;background:var(--box)}
+#idea{flex:none;background:var(--box);border-radius:18px}
+#make{background:var(--pink);color:#000}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
 <main>
 <header><h1>шум</h1><select id="model" aria-label="Модель"><option value="smart">Мощная</option><option value="fast">Быстрая</option><option value="qwen">Qwen</option></select><button id="new">Новый чат</button></header>
-<nav><button id="t1" aria-pressed="true">Чат</button><button id="t2" aria-pressed="false">Чаты</button></nav>
+<nav><button id="t1" aria-pressed="true">Чат</button><button id="t2" aria-pressed="false">Чаты</button><button id="t3" aria-pressed="false">Игры</button></nav>
 <section id="list" hidden></section>
+<section id="games" hidden>
+<iframe id="frame" sandbox="allow-scripts" title="Игра"></iframe>
+<p id="gs" aria-live="polite">Опиши игру, например: змейка с неоновой графикой.</p>
+<textarea id="idea" rows="2" placeholder="Какую игру сделать или что поменять" aria-label="Идея игры"></textarea>
+<div class="row"><button id="make">Сделать</button><button id="fresh">Новая</button><button id="dl">Скачать</button></div>
+</section>
 <div id="log" aria-live="polite">
 <canvas id="blob" width="480" height="480" aria-hidden="true"></canvas>
 <p id="hi">Ну что, о чём пошумим?</p>
@@ -92,7 +102,7 @@ async function send(text){
  if(busy){ctl.abort();return}
  if(!text&&!img)return;
  const pic=img;setImg(null);text=text||'Что на фото?';
- main.classList.add('chat');q.value='';add('u',text,pic);
+ main.classList.add('chat');q.value='';log.querySelectorAll('.redo').forEach(b=>b.remove());add('u',text,pic);
  const out=add('a','Думаю…');
  busy=true;go.textContent='Стоп';const c=ctl=new AbortController();
  const chat=cur,msgs=[...chat.hist,{role:'user',content:text,img:pic||undefined}];
@@ -109,7 +119,7 @@ async function send(text){
   out.textContent=d.text;copyBtn(out,d.text);
   if(c===ctl){
    chat.hist=[...msgs,{role:'assistant',content:d.text}];
-   chats=[chat,...chats.filter(x=>x!==chat)];save();
+   chats=[chat,...chats.filter(x=>x!==chat)];save();redoBtn();
   }
  }catch(e){
   out.textContent=c.signal.aborted?'Остановлено.':e.message||'Ответ не пришёл. Отправь ещё раз.';
@@ -119,17 +129,59 @@ async function send(text){
 go.onclick=()=>send();
 q.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();if(!busy)send()}};
 document.querySelectorAll('#tips button').forEach(b=>b.onclick=()=>send(b.textContent));
-function tab(isList){
- $('#list').hidden=!isList;log.hidden=$('#tips').hidden=$('.bar').hidden=isList;
- $('#t1').setAttribute('aria-pressed',!isList);$('#t2').setAttribute('aria-pressed',isList);
- if(isList)render();
+function tab(n){
+ $('#list').hidden=n!==2;$('#games').hidden=n!==3;log.hidden=$('#tips').hidden=$('.bar').hidden=n!==1;
+ [1,2,3].forEach(i=>$('#t'+i).setAttribute('aria-pressed',i===n));
+ if(n===2)render();
 }
+function redoBtn(){
+ log.querySelectorAll('.redo').forEach(b=>b.remove());
+ if(!cur.hist.length)return;
+ const b=document.createElement('button');b.className='copy redo';b.textContent='Заново';b.onclick=redo;log.append(b);
+}
+async function redo(){
+ if(busy)return;
+ const chat=cur,old=chat.hist,last=old[old.length-2];
+ chat.hist=old.slice(0,-2);open_(chat);setImg(last.img||null);
+ await send(last.content);
+ if(chat.hist.length<old.length){
+  chat.hist=old;
+  if(cur===chat){const els=log.querySelectorAll('.a'),err=els[els.length-1].textContent;open_(chat);add('a',err)}
+ }
+}
+let code='',making=false;
+try{code=localStorage.getItem('shum-game')||''}catch(e){}
+$('#frame').srcdoc=code;
+$('#make').onclick=async()=>{
+ const idea=$('#idea').value.trim();if(!idea||making)return;
+ making=true;$('#make').disabled=$('#fresh').disabled=true;$('#gs').textContent='Пишу игру, это займёт немного времени…';
+ try{
+  let pass='';try{pass=localStorage.getItem('shum-pass')||''}catch(e){}
+  const ask=()=>fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pass,mode:'game',code,messages:[{role:'user',content:idea}]})});
+  let res=await ask();
+  if(res.status===401){pass=prompt('Пароль от Шума')||'';res=await ask();if(res.ok){try{localStorage.setItem('shum-pass',pass)}catch(e){}}}
+  const d=await res.json();if(!res.ok)throw new Error(d.error);
+  code=d.text;$('#frame').srcdoc=code;$('#idea').value='';
+  try{localStorage.setItem('shum-game',code)}catch(e){}
+  $('#gs').textContent='Готово. Нажми на игру, чтобы играть, или напиши, что поменять.';
+ }catch(e){$('#gs').textContent=e.message||'Не получилось. Попробуй ещё раз.'}
+ finally{making=false;$('#make').disabled=$('#fresh').disabled=false}
+};
+$('#fresh').onclick=()=>{
+ code='';$('#frame').srcdoc='';$('#idea').value='';$('#gs').textContent='Опиши новую игру.';
+ try{localStorage.removeItem('shum-game')}catch(e){}
+};
+$('#dl').onclick=()=>{
+ if(!code)return;
+ const l=document.createElement('a');l.href=URL.createObjectURL(new Blob([code],{type:'text/html'}));l.download='game.html';l.click();
+};
 function open_(chat){
  if(ctl)ctl.abort();ctl=null;cur=chat;q.value='';setImg(null);
  log.querySelectorAll('.m,.copy').forEach(m=>m.remove());
  main.classList.toggle('chat',chat.hist.length>0);
  chat.hist.forEach(m=>{const el=add(m.role==='user'?'u':'a',m.content,m.img);if(m.role==='assistant')copyBtn(el,m.content)});
- tab(false);
+ redoBtn();
+ tab(1);
 }
 function render(){
  const list=$('#list');list.textContent=chats.length?'':'Пока пусто. Напиши что-нибудь во вкладке «Чат».';
@@ -140,13 +192,14 @@ function render(){
   del.onclick=()=>{
    if(del.textContent!=='Точно?'){del.textContent='Точно?';return}
    chats=chats.filter(x=>x!==chat);save();
-   if(cur===chat){open_({hist:[]});tab(true)}else render();
+   if(cur===chat){open_({hist:[]});tab(2)}else render();
   };
   row.append(o,del);list.append(row);
  });
 }
-$('#t1').onclick=()=>tab(false);
-$('#t2').onclick=()=>tab(true);
+$('#t1').onclick=()=>tab(1);
+$('#t2').onclick=()=>tab(2);
+$('#t3').onclick=()=>tab(3);
 $('#new').onclick=()=>open_({hist:[]});
 const x=$('#blob').getContext('2d'),still=matchMedia('(prefers-reduced-motion:reduce)').matches;
 let t=0,speed=1,px=0,py=0;
