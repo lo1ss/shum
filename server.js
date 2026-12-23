@@ -11,7 +11,7 @@ const send = (res, code, data) => {
 http.createServer((req, res) => {
   if (req.method === 'GET' && req.url === '/') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-    return fs.createReadStream(path.join(__dirname, 'public', 'index.html')).pipe(res);
+    return fs.createReadStream(path.join(__dirname, 'index.html')).pipe(res);
   }
   if (req.method !== 'POST' || req.url !== '/api/chat') return send(res, 404, { error: 'Не найдено' });
   let body = '';
