@@ -90,6 +90,12 @@ async function makeImage(res, prompt) {
   send(res, 200, { image: (await r.json()).result.image });
 }
 
+const STYLES = {
+  teacher: ' Объясняй как терпеливый учитель: по шагам и с примером.',
+  friend: ' Общайся как близкий друг: просто и тепло.',
+  coder: ' Ты опытный программист: давай точные ответы и код.'
+};
+
 http.createServer((req, res) => {
   if (req.method === 'GET' && req.url === '/') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
@@ -110,12 +116,12 @@ http.createServer((req, res) => {
   req.on('end', async () => {
     try {
       if (!KEY) return send(res, 500, { error: 'На сервере не задан GROQ_API_KEY.' });
-      const { pass, model, messages, mode, code } = JSON.parse(body);
+      const { pass, model, messages, mode, code, style, memory } = JSON.parse(body);
       const plan = getPlan(pass);
       if (!plan) return send(res, 401, { error: 'Неверный пароль.' });
       const rules = PLANS[plan];
       const others = plan === 'pro' ? await proModels() : [];
-      if (mode === 'plan') return send(res, 200, { plan, models: [...rules.models.map(id => ({ id, name: NAMES[id] })), ...others] });
+      if (mode === 'plan') return send(res, 200, { plan, google: process.env.GOOGLE_CLIENT_ID || '', models: [...rules.models.map(id => ({ id, name: NAMES[id] })), ...others] });
       const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress).split(',')[0];
       const who = plan + ip;
       let u = used.get(who);
@@ -137,7 +143,7 @@ http.createServer((req, res) => {
       }));
       const other = !photo && others.some(m => m.id === model);
       const name = photo ? 'qwen' : rules.models.includes(model) ? model : rules.models[0];
-      const request = { model: other ? model : MODELS[name], messages: [{ role: 'system', content: SYSTEM }, ...clean] };
+      const request = { stream: true, model: other ? model : MODELS[name], messages: [{ role: 'system', content: SYSTEM + (STYLES[style] || '') + (typeof memory === 'string' && memory ? '\nЧто пользователь просил помнить о себе: ' + memory.slice(0, 1500) : '') }, ...clean] };
       if (plan === 'pro' && !other && name === 'think') request.reasoning_effort = 'high';
       const r = await fetch(other ? 'https://openrouter.ai/api/v1/chat/completions' : 'https://api.groq.com/openai/v1/chat/completions', {
         method: 'POST',
@@ -148,11 +154,22 @@ http.createServer((req, res) => {
         console.error(r.status, await r.text());
         return send(res, 502, { error: r.status === 429 ? 'Лимит исчерпан, подожди немного.' : 'Ошибка модели: ' + r.status });
       }
-      const data = await r.json();
-      const text = (data.choices?.[0]?.message?.content || 'Модель не ответила. Выбери другую.').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
-      send(res, 200, { text });
+      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Left': String(res.left) });
+      const decoder = new TextDecoder();
+      let buffer = '';
+      for await (const chunk of r.body) {
+        buffer += decoder.decode(chunk, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop();
+        for (const line of lines) {
+          if (!line.startsWith('data: ') || line.includes('[DONE]')) continue;
+          try { res.write(JSON.parse(line.slice(6)).choices?.[0]?.delta?.content || ''); } catch (e) {}
+        }
+      }
+      res.end();
     } catch (e) {
       console.error(e);
+      if (res.headersSent) return res.end();
       send(res, 500, { error: 'Не получилось получить ответ.' });
     }
   });
