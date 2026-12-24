@@ -156,7 +156,12 @@ $('#doc').onchange=async e=>{
  const f=e.target.files[0];e.target.value='';if(!f)return;
  const t=f.size<2e6?await f.text():'';
  if(!t||t.includes('\u0000')){add('a','Могу прочитать только текстовые файлы до 2 МБ.');return}
- if(t.length>8000)add('a','Файл длинный: отправлю только первые 8000 символов.');
+ if(/\.txt$/i.test(f.name)){
+  const b=document.createElement('button');b.className='copy';b.textContent='Скачать '+f.name+' как HTML';
+  b.onclick=()=>{const n=f.name.replace(/\.txt$/i,'');download(toHtml(t,n),n+'.html')};
+  log.append(b);log.scrollTop=log.scrollHeight;
+ }
+ if(t.length>8000)add('a','Файл длинный: ИИ получит только первые 8000 символов.');
  setFile({name:f.name,text:t.slice(0,8000)});
 };
 $('#file').onchange=async e=>{
@@ -173,6 +178,18 @@ function copyBtn(el,text){
  const b=document.createElement('button');b.className='copy';b.textContent='Копировать';
  b.onclick=async()=>{try{await navigator.clipboard.writeText(text);b.textContent='Скопировано'}catch(e){b.textContent='Не вышло'}setTimeout(()=>b.textContent='Копировать',1500)};
  el.after(b);
+ const m=text.match(/```(\w*)\n([\s\S]*?)```/);
+ if(m){const d=document.createElement('button');d.className='copy';d.textContent='Скачать файл';
+  d.onclick=()=>download(m[2],'shum.'+({javascript:'js',python:'py',markdown:'md'}[m[1]]||m[1]||'txt'));el.after(d)}
+}
+function download(data,name){
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data]));a.download=name;a.click();
+ setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+function toHtml(text,title){
+ const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+ const body=text.replace(/\r\n?/g,'\n').split(/\n\s*\n/).filter(p=>p.trim()).map(p=>'<p>'+esc(p).replace(/\n/g,'<br>\n')+'</p>').join('\n');
+ return '<!doctype html>\n<html lang="ru">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>'+esc(title)+'</title>\n<style>body{max-width:720px;margin:auto;padding:20px;font:17px/1.6 system-ui,sans-serif;white-space:normal;overflow-wrap:anywhere}</style>\n</head>\n<body>\n'+body+'\n</body>\n</html>\n';
 }
 function add(cls,text,pic){const d=document.createElement('div');d.className='m '+cls;d.textContent=text;
  if(pic){const i=new Image();i.src=pic;i.alt='Фото';d.prepend(i)}log.append(d);log.scrollTop=log.scrollHeight;return d}
