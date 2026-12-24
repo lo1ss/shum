@@ -10,14 +10,14 @@ const MANIFEST = JSON.stringify({
   background_color: '#000000', theme_color: '#000000',
   icons: [{ src: '/icon.png', sizes: '192x192', type: 'image/png' }, { src: '/icon-512.png', sizes: '512x512', type: 'image/png' }]
 });
-const MODELS = { fast: 'openai/gpt-oss-20b', smart: 'openai/gpt-oss-120b', qwen: 'qwen/qwen3.8-27b' };
+const MODELS = { fast: 'openai/gpt-oss-20b', smart: 'openai/gpt-oss-120b', qwen: 'qwen/qwen3.8-27b', think: 'openai/gpt-oss-120b' };
 const OR_KEY = process.env.OPENROUTER_API_KEY;
 const PLANS = {
   free: { limit: 40, hours: 4, history: 11, models: ['fast'] },
   plus: { limit: 100, hours: 4, history: 15, models: ['smart', 'fast', 'qwen'] },
-  pro: { limit: 500, hours: 4, history: 21, models: ['smart', 'fast', 'qwen'] }
+  pro: { limit: 500, hours: 4, history: 21, models: ['smart', 'think', 'fast', 'qwen'] }
 };
-const NAMES = { fast: 'Быстрая', smart: 'Мощная', qwen: 'Qwen (фото)' };
+const NAMES = { fast: 'SHUM-1.5', smart: 'SHUM-3.0', think: 'SHUM-4.0', qwen: 'PYTH-1.5' };
 const used = new Map(); // счётчики сбрасываются по истечении окна тарифа и при перезапуске сервера
 
 // Репозиторий открытый, поэтому здесь не сами промокоды, а их отпечатки (SHA-256)
@@ -54,26 +54,40 @@ const send = (res, code, data) => {
   res.end(JSON.stringify(data));
 };
 
-const GAME = 'Ты делаешь браузерные игры. Верни только один полный HTML-файл со встроенными CSS и JavaScript, без пояснений. Без внешних библиотек, картинок и localStorage. Управление мышью, касанием и клавиатурой. Тёмное яркое оформление, кнопка перезапуска. Код компактный, не больше 250 строк.';
+const CODER = 'Ты пишешь код по задаче пользователя. Дай полный рабочий код в блоках ```язык. Если это веб-страница или игра, сделай один HTML-файл со встроенными CSS и JavaScript без внешних файлов. После кода в 2-4 строках напиши, как запустить и куда выложить. Не выдумывай ссылки и библиотеки. Код компактный.';
 
-async function makeGame(res, idea, code) {
-  const content = code ? 'Вот игра:\n' + code + '\n\nИзмени так: ' + idea + '\nВерни весь файл целиком.' : idea;
-  // Бесплатный тариф: около 8000 токенов в минуту на запрос вместе с ответом
-  const room = 7600 - Math.ceil((GAME.length + content.length) / 3);
-  if (room < Math.ceil(code.length / 3) + 500) return send(res, 413, { error: 'Игра стала слишком большой для бесплатного тарифа. Нажми «Новая».' });
+async function makeCode(res, task, prev) {
+  const content = prev ? 'Предыдущий ответ:\n' + prev + '\n\nНовое задание: ' + task + '\nВерни код целиком.' : task;
+  // Бесплатный тариф Groq: около 8000 токенов в минуту на запрос вместе с ответом
+  const room = 7600 - Math.ceil((CODER.length + content.length) / 3);
+  if (room < Math.ceil(prev.length / 3) + 500) return send(res, 413, { error: 'Код стал слишком большим для бесплатного тарифа. Нажми «Новое».' });
   const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
     method: 'POST',
     headers: { Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model: MODELS.smart, reasoning_effort: 'low', max_completion_tokens: room, messages: [{ role: 'system', content: GAME }, { role: 'user', content }] })
+    body: JSON.stringify({ model: MODELS.smart, reasoning_effort: 'low', max_completion_tokens: room, messages: [{ role: 'system', content: CODER }, { role: 'user', content }] })
   });
   if (!r.ok) {
     console.error(r.status, await r.text());
-    return send(res, 502, { error: r.status === 429 || r.status === 413 ? 'Лимит исчерпан, подожди минуту.' : 'Ошибка модели: ' + r.status });
+    return send(res, 502, { error: r.status === 429 || r.status === 413 ? 'Лимит модели исчерпан, подожди минуту.' : 'Ошибка модели: ' + r.status });
   }
   const choice = (await r.json()).choices[0];
-  const found = choice.message.content.match(/(<!doctype html|<html)[\s\S]*<\/html>/i);
-  if (choice.finish_reason === 'length' || !found) return send(res, 502, { error: 'Игра не поместилась целиком. Попроси что-нибудь попроще.' });
-  send(res, 200, { text: found[0] });
+  if (choice.finish_reason === 'length') return send(res, 502, { error: 'Код не поместился целиком. Попроси что-нибудь попроще.' });
+  send(res, 200, { text: choice.message.content });
+}
+
+async function makeImage(res, prompt) {
+  const { CF_ACCOUNT_ID: id, CF_API_TOKEN: token } = process.env;
+  if (!id || !token) return send(res, 500, { error: 'Генерация картинок не настроена: добавь CF_ACCOUNT_ID и CF_API_TOKEN.' });
+  const r = await fetch('https://api.cloudflare.com/client/v4/accounts/' + id + '/ai/run/@cf/black-forest-labs/flux-1-schnell', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ prompt: prompt.slice(0, 2000), steps: 4 })
+  });
+  if (!r.ok) {
+    console.error(r.status, await r.text());
+    return send(res, 502, { error: r.status === 429 ? 'Дневной лимит картинок закончился.' : 'Картинка не получилась. Попробуй другое описание.' });
+  }
+  send(res, 200, { image: (await r.json()).result.image });
 }
 
 http.createServer((req, res) => {
@@ -112,7 +126,8 @@ http.createServer((req, res) => {
       }
       u.count++;
       res.left = rules.limit - u.count;
-      if (mode === 'game') return await makeGame(res, String(messages[0].content), String(code || ''));
+      if (mode === 'code') return await makeCode(res, String(messages[0].content), String(code || ''));
+      if (mode === 'image') return await makeImage(res, String(messages[0].content));
       const list = messages.filter(m => ['user', 'assistant'].includes(m.role) && typeof m.content === 'string').slice(-rules.history);
       // Отправляем только последнее фото: у бесплатного тарифа мало токенов
       const photo = list.findLast(m => m.role === 'user' && typeof m.img === 'string' && m.img.startsWith('data:image/jpeg;base64,'));
@@ -123,7 +138,7 @@ http.createServer((req, res) => {
       const other = !photo && others.some(m => m.id === model);
       const name = photo ? 'qwen' : rules.models.includes(model) ? model : rules.models[0];
       const request = { model: other ? model : MODELS[name], messages: [{ role: 'system', content: SYSTEM }, ...clean] };
-      if (plan === 'pro' && !other && name === 'smart') request.reasoning_effort = 'high';
+      if (plan === 'pro' && !other && name === 'think') request.reasoning_effort = 'high';
       const r = await fetch(other ? 'https://openrouter.ai/api/v1/chat/completions' : 'https://api.groq.com/openai/v1/chat/completions', {
         method: 'POST',
         headers: { Authorization: 'Bearer ' + (other ? OR_KEY : KEY), 'Content-Type': 'application/json' },

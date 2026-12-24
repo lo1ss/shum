@@ -40,23 +40,39 @@ nav button[aria-pressed=true]{background:var(--sun);color:#000}
 .m img{display:block;max-width:100%;max-height:240px;border-radius:14px;margin-bottom:6px}
 #pic[data-on]{background:var(--sun);color:#000}
 .copy{align-self:flex-start;flex:none;font-size:13px;padding:5px 12px;margin-top:-4px}
-#games{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding-top:10px}
-#frame{flex:1;min-height:320px;width:100%;border:0;border-radius:18px;background:var(--box)}
-#idea{flex:none;background:var(--box);border-radius:18px}
-#make{background:var(--pink);color:#000}
+.panel{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding-top:10px}
+#out{flex:none;max-height:45vh;min-height:120px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--box);border-radius:18px;padding:12px;font:13px/1.5 monospace}
+#art{max-width:100%;border-radius:18px}
+details p{white-space:pre-line}
+.acts,nav{flex-wrap:wrap}.acts{display:flex;gap:8px}
+#save{color:var(--sun)}
+#frame{flex:none;min-height:320px;width:100%;border:0;border-radius:18px;background:var(--box)}
+#idea,#want{flex:none;background:var(--box);border-radius:18px}
+.main{background:var(--pink);color:#000}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
 <main>
-<header><h1>шум</h1><select id="model" aria-label="Модель"><option value="fast">Быстрая</option></select><button id="new">Новый чат</button></header>
-<nav><button id="t1" aria-pressed="true">Чат</button><button id="t2" aria-pressed="false">Чаты</button><button id="t3" aria-pressed="false">Игры</button><button id="plan">Free</button></nav>
+<header><h1>шум</h1><select id="model" aria-label="Модель"><option value="fast">SHUM-1.5</option></select><button id="new">Новый чат</button></header>
+<nav><button id="t1" aria-pressed="true">Чат</button><button id="t2" aria-pressed="false">Чаты</button><button id="t3" aria-pressed="false">Код</button><button id="t4" aria-pressed="false">Фотоарт</button><button id="plan">Free</button></nav>
 <section id="list" hidden></section>
-<section id="games" hidden>
-<iframe id="frame" sandbox="allow-scripts" title="Игра"></iframe>
-<p id="gs" aria-live="polite">Опиши игру, например: змейка с неоновой графикой.</p>
-<textarea id="idea" rows="2" placeholder="Какую игру сделать или что поменять" aria-label="Идея игры"></textarea>
-<div class="row"><button id="make">Сделать</button><button id="fresh">Новая</button><button id="dl">Скачать</button></div>
+<section id="games" class="panel" hidden>
+<p id="gs" aria-live="polite">Напиши, что нужно: сайт, бот, игра, скрипт.</p>
+<pre id="out"></pre>
+<iframe id="frame" sandbox="allow-scripts" title="Предпросмотр" hidden></iframe>
+<details><summary>Куда выложить</summary><p>Один HTML-файл: перетащи на app.netlify.com/drop.
+Сайт из файлов: GitHub Pages.
+Сервер или бот на Node/Python: загрузи на GitHub и подключи к Render.
+Ключи и пароли в код не клади.</p></details>
+<textarea id="idea" rows="2" placeholder="Что сделать или что поменять" aria-label="Задание"></textarea>
+<div class="acts"><button id="make" class="main">Написать</button><button id="cp">Копировать</button><button id="run">Запустить</button><button id="dl">Скачать</button><button id="fresh">Новое</button></div>
+</section>
+<section id="pics" class="panel" hidden>
+<p id="ps" aria-live="polite">Опиши картинку.</p>
+<img id="art" alt="Сгенерированная картинка" hidden>
+<textarea id="want" rows="2" placeholder="Неоновый кот на крыше ночью" aria-label="Описание картинки"></textarea>
+<div class="acts"><button id="paint" class="main">Нарисовать</button><a id="save" download="shum.jpg" hidden>Скачать</a></div>
 </section>
 <div id="log" aria-live="polite">
 <canvas id="blob" width="480" height="480" aria-hidden="true"></canvas>
@@ -132,8 +148,8 @@ go.onclick=()=>send();
 q.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();if(!busy)send()}};
 document.querySelectorAll('#tips button').forEach(b=>b.onclick=()=>send(b.textContent));
 function tab(n){
- $('#list').hidden=n!==2;$('#games').hidden=n!==3;log.hidden=$('#tips').hidden=$('.bar').hidden=n!==1;
- [1,2,3].forEach(i=>$('#t'+i).setAttribute('aria-pressed',i===n));
+ $('#list').hidden=n!==2;$('#games').hidden=n!==3;$('#pics').hidden=n!==4;log.hidden=$('#tips').hidden=$('.bar').hidden=n!==1;
+ [1,2,3,4].forEach(i=>$('#t'+i).setAttribute('aria-pressed',i===n));
  if(n===2)render();
 }
 function redoBtn(){
@@ -151,31 +167,54 @@ async function redo(){
   if(cur===chat){const els=log.querySelectorAll('.a'),err=els[els.length-1].textContent;open_(chat);add('a',err)}
  }
 }
-let code='',making=false;
-try{code=localStorage.getItem('shum-game')||''}catch(e){}
-$('#frame').srcdoc=code;
-$('#make').onclick=async()=>{
- const idea=$('#idea').value.trim();if(!idea||making)return;
- making=true;$('#make').disabled=$('#fresh').disabled=true;$('#gs').textContent='Пишу игру, это займёт немного времени…';
- try{
-  let pass='';try{pass=localStorage.getItem('shum-pass')||''}catch(e){}
-  const ask=()=>fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pass,mode:'game',code,messages:[{role:'user',content:idea}]})});
-  let res=await ask();
-  if(res.status===401){pass=prompt('Пароль от Шума')||'';res=await ask();if(res.ok){try{localStorage.setItem('shum-pass',pass)}catch(e){}}}
-  const d=await res.json();if(!res.ok)throw new Error(d.error);
-  code=d.text;$('#frame').srcdoc=code;$('#idea').value='';
-  try{localStorage.setItem('shum-game',code)}catch(e){}
-  $('#gs').textContent=d.left<=5?warn(d.left):'Готово. Нажми на игру, чтобы играть, или напиши, что поменять.';
- }catch(e){$('#gs').textContent=e.message||'Не получилось. Попробуй ещё раз.'}
- finally{making=false;$('#make').disabled=$('#fresh').disabled=false}
+async function api(body){
+ let pass='';try{pass=localStorage.getItem('shum-pass')||''}catch(e){}
+ const ask=()=>fetch('/api/chat',{method:'POST',body:JSON.stringify({...body,pass})});
+ let res=await ask();
+ if(res.status===401){pass=prompt('Пароль от Шума')||'';res=await ask();if(res.ok){try{localStorage.setItem('shum-pass',pass)}catch(e){}}}
+ const d=await res.json();if(!res.ok)throw new Error(d.error);return d;
+}
+async function work(btn,status,wait,job){
+ btn.disabled=true;status.textContent=wait;
+ try{const d=await job();status.textContent=d.left<=5?warn(d.left):'Готово.'}
+ catch(e){status.textContent=e.message||'Не получилось. Попробуй ещё раз.'}
+ finally{btn.disabled=false}
+}
+let code='';
+try{code=localStorage.getItem('shum-code')||''}catch(e){}
+function show(v){code=v;$('#out').textContent=v;$('#frame').hidden=true;$('#frame').srcdoc='';try{localStorage.setItem('shum-code',v)}catch(e){}}
+show(code);
+const blocks=()=>[...code.matchAll(/```(\w*)\n([\s\S]*?)```/g)];
+const main_=()=>{const b=blocks();return b.find(x=>x[1]==='html')||b[0]};
+$('#make').onclick=()=>{
+ const idea=$('#idea').value.trim();if(!idea)return;
+ work($('#make'),$('#gs'),'Пишу код…',async()=>{
+  const d=await api({mode:'code',code,messages:[{role:'user',content:idea}]});
+  show(d.text);$('#idea').value='';return d;
+ });
 };
-$('#fresh').onclick=()=>{
- code='';$('#frame').srcdoc='';$('#idea').value='';$('#gs').textContent='Опиши новую игру.';
- try{localStorage.removeItem('shum-game')}catch(e){}
+$('#cp').onclick=async()=>{
+ const b=main_();if(!code)return;
+ try{await navigator.clipboard.writeText(b?b[2]:code);$('#gs').textContent='Код скопирован.'}catch(e){$('#gs').textContent='Не вышло, выдели текст вручную.'}
+};
+$('#run').onclick=()=>{
+ const b=main_();
+ if(!b||b[1]!=='html'){$('#gs').textContent='Запустить здесь можно только HTML.';return}
+ $('#frame').srcdoc=b[2];$('#frame').hidden=false;
 };
 $('#dl').onclick=()=>{
- if(!code)return;
- const l=document.createElement('a');l.href=URL.createObjectURL(new Blob([code],{type:'text/html'}));l.download='game.html';l.click();
+ const b=main_();if(!code)return;
+ const ext={html:'html',javascript:'js',js:'js',python:'py',css:'css'}[b&&b[1]]||'txt';
+ const l=document.createElement('a');l.href=URL.createObjectURL(new Blob([b?b[2]:code]));l.download='code.'+ext;l.click();
+};
+$('#fresh').onclick=()=>{show('');$('#idea').value='';$('#gs').textContent='Напиши, что нужно.'};
+$('#paint').onclick=()=>{
+ const want=$('#want').value.trim();if(!want)return;
+ work($('#paint'),$('#ps'),'Рисую…',async()=>{
+  const d=await api({mode:'image',messages:[{role:'user',content:want}]});
+  const url='data:image/jpeg;base64,'+d.image;
+  $('#art').src=$('#save').href=url;$('#art').hidden=$('#save').hidden=false;return d;
+ });
 };
 function open_(chat){
  if(ctl)ctl.abort();ctl=null;cur=chat;q.value='';setImg(null);
@@ -217,6 +256,7 @@ loadPlan();
 $('#t1').onclick=()=>tab(1);
 $('#t2').onclick=()=>tab(2);
 $('#t3').onclick=()=>tab(3);
+$('#t4').onclick=()=>tab(4);
 $('#new').onclick=()=>open_({hist:[]});
 const x=$('#blob').getContext('2d'),still=matchMedia('(prefers-reduced-motion:reduce)').matches;
 let t=0,speed=1,px=0,py=0;
