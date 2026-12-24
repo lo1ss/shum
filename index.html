@@ -71,6 +71,21 @@ nav button:hover svg,nav button[aria-pressed=true] svg{transform:rotate(0) scale
 #clip[data-on]{background:#34303f}
 .row button:not(:first-child){flex:none}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.ico{flex:none;width:44px;height:44px;padding:8px;position:relative;align-self:center}
+.ico svg{display:block;width:28px;height:28px;transform:rotate(-6deg)}
+.ico[data-on] svg{opacity:.15}
+.ico[data-on]::after{content:"✕";position:absolute;inset:0;display:grid;place-items:center;font-size:20px}
+.bar{align-items:center;gap:4px}#go{flex:none;height:44px}
+@supports (height:100dvh){html,body{height:100dvh}}
+@media (max-width:600px){
+main{padding:10px 10px calc(76px + env(safe-area-inset-bottom,0px))}
+nav{top:auto;left:0;right:0;bottom:0;transform:none;flex-direction:row;justify-content:space-around;gap:2px;background:#000;padding:6px 4px calc(6px + env(safe-area-inset-bottom,0px))}
+nav button{flex:1;width:auto;min-width:0;padding:5px 0}
+nav svg{width:26px;height:26px}
+textarea{font-size:16px}#go{font-size:14px;padding:0 14px}
+#blob{width:160px;height:160px;flex:none}.chat #blob{width:64px;height:64px}
+.m{max-width:92%}#tips button{font-size:13px;padding:8px 12px}
+}
 </style>
 </head>
 <body>
@@ -105,8 +120,8 @@ nav button:hover svg,nav button[aria-pressed=true] svg{transform:rotate(0) scale
 <button>Помоги ответить на сообщение</button>
 </div>
 <div class="bar">
-<input id="file" type="file" accept="image/*" hidden><button id="pic" aria-label="Фото">📷</button>
-<input id="doc" type="file" accept=".txt,.md,.csv,.json,.js,.py,.html,.css,.log,.xml,text/*" hidden><button id="clip" aria-label="Файл">📎</button>
+<input id="file" type="file" accept="image/*" hidden><button id="pic" class="ico" aria-label="Фото"><svg viewBox="-1 -1 27 27" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3zM12 9.5a4 4 0 100 8 4 4 0 000-8z" transform="translate(2 2)" fill="#000" fill-rule="evenodd"/><path d="M3 7h4l2-3h6l2 3h4v13H3zM12 9.5a4 4 0 100 8 4 4 0 000-8z" fill="currentColor" fill-rule="evenodd"/></svg></button>
+<input id="doc" type="file" accept=".txt,.md,.csv,.json,.js,.py,.html,.css,.log,.xml,text/*" hidden><button id="clip" class="ico" aria-label="Файл"><svg viewBox="-1 -1 27 27" aria-hidden="true"><path d="M5 2h9l6 6v14H5zM13 4v5h5zM8 12h9v2H8zM8 16h7v2H8z" transform="translate(2 2)" fill="#000" fill-rule="evenodd"/><path d="M5 2h9l6 6v14H5zM13 4v5h5zM8 12h9v2H8zM8 16h7v2H8z" fill="currentColor" fill-rule="evenodd"/></svg></button>
 <textarea id="q" rows="1" placeholder="Пиши сюда" aria-label="Сообщение"></textarea>
 <button id="go">Отправить</button>
 </div>
@@ -128,9 +143,9 @@ try{user=JSON.parse(localStorage.getItem('shum-user'));if(user)key='shum:'+user.
 try{const s=JSON.parse(localStorage.getItem(key));if(Array.isArray(s))chats=s}catch(e){}
 function save(){try{localStorage.setItem(key,JSON.stringify(chats,(k,v)=>k==='img'?undefined:v))}catch(e){}}
 let img=null;
-function setImg(v){img=v;$('#pic').textContent=v?'✕':'📷';$('#pic').toggleAttribute('data-on',!!v)}
+function setImg(v){img=v;$('#pic').toggleAttribute('data-on',!!v)}
 $('#pic').onclick=()=>{if(img)setImg(null);else $('#file').click()};
-function setFile(v){file=v;$('#clip').textContent=v?'✕':'📎';$('#clip').toggleAttribute('data-on',!!v);q.placeholder=v?v.name:'Пиши сюда'}
+function setFile(v){file=v;$('#clip').toggleAttribute('data-on',!!v);q.placeholder=v?v.name:'Пиши сюда'}
 $('#clip').onclick=()=>{if(file)setFile(null);else $('#doc').click()};
 $('#doc').onchange=async e=>{
  const f=e.target.files[0];e.target.value='';if(!f)return;
