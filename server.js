@@ -17,6 +17,13 @@ const PLANS = {
   plus: { limit: 100, hours: 4, history: 15, models: ['smart', 'fast', 'qwen'] },
   pro: { limit: 500, hours: 4, history: 21, models: ['smart', 'think', 'fast', 'qwen'] }
 };
+// Модели других компаний: появляются в списке, только если задан ключ
+const EXTERNAL = [
+  { id: 'gemini', name: 'Gemini', model: 'gemini-flash-latest', key: 'GEMINI_API_KEY', url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', plans: ['plus', 'pro'] },
+  { id: 'mistral', name: 'Mistral', model: 'mistral-small-latest', key: 'MISTRAL_API_KEY', url: 'https://api.mistral.ai/v1/chat/completions', plans: ['plus', 'pro'] },
+  { id: 'deepseek', name: 'DeepSeek', model: 'deepseek-flash', key: 'DEEPSEEK_API_KEY', url: 'https://api.deepseek.com/chat/completions', plans: ['pro'] }
+];
+const external = plan => EXTERNAL.filter(m => process.env[m.key] && m.plans.includes(plan));
 const NAMES = { fast: 'SHUM-1.5', smart: 'SHUM-3.0', think: 'SHUM-4.0', qwen: 'PYTH-1.5' };
 const used = new Map(); // счётчики сбрасываются по истечении окна тарифа и при перезапуске сервера
 
@@ -184,7 +191,7 @@ http.createServer((req, res) => {
       if (!plan) return send(res, 401, { error: 'Неверный пароль.' });
       const rules = PLANS[plan];
       const others = plan === 'pro' ? await proModels() : [];
-      if (mode === 'plan') return send(res, 200, { plan, google: DB ? process.env.GOOGLE_CLIENT_ID || '' : '', models: [...rules.models.map(id => ({ id, name: NAMES[id] })), ...others] });
+      if (mode === 'plan') return send(res, 200, { plan, google: DB ? process.env.GOOGLE_CLIENT_ID || '' : '', models: [...rules.models.map(id => ({ id, name: NAMES[id] })), ...external(plan).map(({ id, name }) => ({ id, name })), ...others] });
       if (['register', 'login', 'google', 'load', 'save', 'logout'].includes(mode)) {
         return await account(req, res, { mode, login, password, credential, token, data });
       }
@@ -208,12 +215,13 @@ http.createServer((req, res) => {
         content: m === photo ? [{ type: 'text', text: m.content }, { type: 'image_url', image_url: { url: m.img } }] : m.content
       }));
       const other = !photo && others.some(m => m.id === model);
+      const ext = !photo && external(plan).find(m => m.id === model);
       const name = photo ? 'qwen' : rules.models.includes(model) ? model : rules.models[0];
-      const request = { stream: true, model: other ? model : MODELS[name], messages: [{ role: 'system', content: SYSTEM + (STYLES[style] || '') + (typeof memory === 'string' && memory ? '\nЧто пользователь просил помнить о себе: ' + memory.slice(0, 1500) : '') }, ...clean] };
-      if (plan === 'pro' && !other && name === 'think') request.reasoning_effort = 'high';
-      const r = await fetch(other ? 'https://openrouter.ai/api/v1/chat/completions' : 'https://api.groq.com/openai/v1/chat/completions', {
+      const request = { stream: true, model: ext ? ext.model : other ? model : MODELS[name], messages: [{ role: 'system', content: SYSTEM + (STYLES[style] || '') + (typeof memory === 'string' && memory ? '\nЧто пользователь просил помнить о себе: ' + memory.slice(0, 1500) : '') }, ...clean] };
+      if (plan === 'pro' && !ext && !other && name === 'think') request.reasoning_effort = 'high';
+      const r = await fetch(ext ? ext.url : other ? 'https://openrouter.ai/api/v1/chat/completions' : 'https://api.groq.com/openai/v1/chat/completions', {
         method: 'POST',
-        headers: { Authorization: 'Bearer ' + (other ? OR_KEY : KEY), 'Content-Type': 'application/json' },
+        headers: { Authorization: 'Bearer ' + (ext ? process.env[ext.key] : other ? OR_KEY : KEY), 'Content-Type': 'application/json' },
         body: JSON.stringify(request)
       });
       if (!r.ok) {
