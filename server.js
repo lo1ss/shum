@@ -19,10 +19,11 @@ const PLANS = {
 };
 // Модели других компаний: появляются в списке, только если задан ключ
 const EXTERNAL = [
-  { id: 'gemini', name: 'Gemini', model: 'gemini-flash-latest', key: 'GEMINI_API_KEY', url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', plans: ['plus', 'pro'] },
-  { id: 'mistral', name: 'Mistral', model: 'mistral-small-latest', key: 'MISTRAL_API_KEY', url: 'https://api.mistral.ai/v1/chat/completions', plans: ['plus', 'pro'] },
-  { id: 'deepseek', name: 'DeepSeek', model: 'deepseek-flash', key: 'DEEPSEEK_API_KEY', url: 'https://api.deepseek.com/chat/completions', plans: ['pro'] }
+  { id: 'gemini', name: 'TITAN-0.7', model: 'gemini-flash-latest', key: 'GEMINI_API_KEY', url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', plans: ['plus', 'pro'] },
+  { id: 'mistral', name: 'DOC-7.8', model: 'mistral-small-latest', key: 'MISTRAL_API_KEY', url: 'https://api.mistral.ai/v1/chat/completions', plans: ['plus', 'pro'] },
+  { id: 'deepseek', name: 'ASTRAL-2.0', model: 'deepseek-flash', key: 'DEEPSEEK_API_KEY', url: 'https://api.deepseek.com/chat/completions', plans: ['pro'] }
 ];
+EXTERNAL.push({ id: 'glm', name: 'ORION-4.7', model: 'glm-4.7-flash', key: 'ZAI_API_KEY', url: 'https://api.z.ai/api/paas/v4/chat/completions', plans: ['plus', 'pro'] });
 const external = plan => EXTERNAL.filter(m => process.env[m.key] && m.plans.includes(plan));
 const NAMES = { fast: 'SHUM-1.5', smart: 'SHUM-3.0', think: 'SHUM-4.0', qwen: 'PYTH-1.5' };
 const used = new Map(); // счётчики сбрасываются по истечении окна тарифа и при перезапуске сервера
@@ -47,7 +48,8 @@ async function proModels() {
   try {
     const r = await fetch('https://openrouter.ai/api/v1/models');
     const { data } = await r.json();
-    extra = data.filter(m => m.id.endsWith(':free')).slice(0, 25).map(m => ({ id: m.id, name: m.name.replace(' (free)', '') }));
+    extra = data.filter(m => m.id.endsWith(':free')).slice(0, 25).map(m => ({ id: m.id, kind: /gemma/i.test(m.id) ? 'NOVA' : /nemotron/i.test(m.id) ? 'ATOM' : 'EXTRA' }))
+      .map((m, i, all) => ({ id: m.id, name: m.kind + '-' + all.slice(0, i + 1).filter(x => x.kind === m.kind).length }));
     extraTime = Date.now();
   } catch (e) { console.error(e); }
   return extra;
@@ -84,7 +86,7 @@ async function makeCode(res, task, prev) {
 
 async function makeImage(res, prompt) {
   const { CF_ACCOUNT_ID: id, CF_API_TOKEN: token } = process.env;
-  if (!id || !token) return send(res, 500, { error: 'Генерация картинок не настроена: добавь CF_ACCOUNT_ID и CF_API_TOKEN.' });
+  if (!id || !token) return send(res, 500, { error: 'Картинки пока не настроены.' });
   const r = await fetch('https://api.cloudflare.com/client/v4/accounts/' + id + '/ai/run/@cf/black-forest-labs/flux-1-schnell', {
     method: 'POST',
     headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
@@ -166,8 +168,49 @@ async function account(req, res, { mode, login, password, credential, token, dat
   send(res, 200, { data: mode === 'load' ? await db('GET', 'data:' + uid) : null });
 }
 
+const stats = { messages: 0, people: new Set(), since: new Date().toISOString().slice(0, 16).replace('T', ' ') };
+const promos = new Map(); // без базы коды живут до перезапуска сервера
+const sha = x => crypto.createHash('sha256').update(x).digest('hex');
+
+async function promoPlan(pass) {
+  const code = String(pass || '').trim();
+  if (!/^(PLUS|PRO)-/.test(code)) return null;
+  const key = 'code:' + sha(code);
+  return promos.get(key) || (DB ? await db('GET', key) : null);
+}
+
+async function adminPanel(res, ip, code, action, newPlan) {
+  const secret = process.env.ADMIN_CODE || '';
+  if (secret.length < 12) return send(res, 500, { error: 'Задай ADMIN_CODE длиной от 12 символов.' });
+  let a = attempts.get('admin' + ip);
+  if (!a || Date.now() > a.until) attempts.set('admin' + ip, a = { n: 0, until: Date.now() + 900000 });
+  if (a.n >= 5) return send(res, 429, { error: 'Слишком много попыток. Подожди 15 минут.' });
+  if (!crypto.timingSafeEqual(Buffer.from(sha(code)), Buffer.from(sha(secret)))) {
+    a.n++;
+    return send(res, 403, { error: 'Неверный код админа.' });
+  }
+  if (action === 'create') {
+    const plan = newPlan === 'pro' ? 'pro' : 'plus';
+    const made = plan.toUpperCase() + '-' + crypto.randomBytes(8).toString('hex').toUpperCase();
+    if (DB) await db('SET', 'code:' + sha(made), plan);
+    else promos.set('code:' + sha(made), plan);
+    return send(res, 200, { code: made, saved: !!DB });
+  }
+  send(res, 200, { messages: stats.messages, people: stats.people.size, since: stats.since });
+}
+
+async function translate(res, text) {
+  const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: MODELS.fast, reasoning_effort: 'low', messages: [{ role: 'system', content: 'Переведи текст: с русского на английский, с любого другого языка на русский. Верни только перевод.' }, { role: 'user', content: text }] })
+  });
+  if (!r.ok) return send(res, 502, { error: 'Перевод не получился, попробуй через минуту.' });
+  send(res, 200, { text: (await r.json()).choices[0].message.content });
+}
+
 http.createServer((req, res) => {
-  if (req.method === 'GET' && req.url === '/') {
+  if (req.method === 'GET' && req.url.split('?')[0] === '/') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     return fs.createReadStream(path.join(__dirname, 'index.html')).pipe(res);
   }
@@ -186,8 +229,12 @@ http.createServer((req, res) => {
   req.on('end', async () => {
     try {
       if (!KEY) return send(res, 500, { error: 'На сервере не задан GROQ_API_KEY.' });
-      const { pass, model, messages, mode, code, style, memory, name: login, password, credential, token, data } = JSON.parse(body);
-      const plan = getPlan(pass);
+      const { pass, model, messages, mode, code, style, memory, web, admin, action, newPlan, share, text: source, name: login, password, credential, token, data } = JSON.parse(body);
+      if (mode === 'shared') {
+        const saved = DB && /^[0-9a-f]{24}$/.test(share) && await db('GET', 'share:' + share);
+        return saved ? send(res, 200, { hist: JSON.parse(saved) }) : send(res, 404, { error: 'Ссылка не найдена или устарела.' });
+      }
+      const plan = await promoPlan(pass) || getPlan(pass);
       if (!plan) return send(res, 401, { error: 'Неверный пароль.' });
       const rules = PLANS[plan];
       const others = plan === 'pro' ? await proModels() : [];
@@ -196,6 +243,16 @@ http.createServer((req, res) => {
         return await account(req, res, { mode, login, password, credential, token, data });
       }
       const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress).split(',')[0];
+      if (mode === 'admin') return await adminPanel(res, ip, String(admin || ''), action, newPlan);
+      if (mode === 'share') {
+        if (!DB) return send(res, 500, { error: 'Чтобы делиться чатами, настрой базу Upstash.' });
+        const hist = (Array.isArray(messages) ? messages : []).map(m => ({ role: m.role === 'user' ? 'user' : 'assistant', content: String(m.show || m.content) }));
+        const json = JSON.stringify(hist);
+        if (!hist.length || json.length > 100000) return send(res, 413, { error: 'Чат слишком большой для ссылки.' });
+        const id = crypto.randomBytes(12).toString('hex');
+        await db('SET', 'share:' + id, json, 'EX', 2592000);
+        return send(res, 200, { id });
+      }
       const who = plan + ip;
       let u = used.get(who);
       if (!u || Date.now() >= u.until) used.set(who, u = { count: 0, until: Date.now() + rules.hours * 3600000 });
@@ -204,7 +261,10 @@ http.createServer((req, res) => {
         return send(res, 429, { error: 'Лимит ' + rules.limit + ' сообщений закончился. Обновится через ' + Math.floor(min / 60) + ' ч ' + (min % 60) + ' мин.' });
       }
       u.count++;
+      stats.messages++;
+      stats.people.add(ip);
       res.left = rules.limit - u.count;
+      if (mode === 'translate') return await translate(res, String(source || '').slice(0, 4000));
       if (mode === 'code') return await makeCode(res, String(messages[0].content), String(code || ''));
       if (mode === 'image') return await makeImage(res, String(messages[0].content));
       const list = messages.filter(m => ['user', 'assistant'].includes(m.role) && typeof m.content === 'string').slice(-rules.history);
@@ -219,9 +279,13 @@ http.createServer((req, res) => {
       const name = photo ? 'qwen' : rules.models.includes(model) ? model : rules.models[0];
       const request = { stream: true, model: ext ? ext.model : other ? model : MODELS[name], messages: [{ role: 'system', content: SYSTEM + (STYLES[style] || '') + (typeof memory === 'string' && memory ? '\nЧто пользователь просил помнить о себе: ' + memory.slice(0, 1500) : '') }, ...clean] };
       if (plan === 'pro' && !ext && !other && name === 'think') request.reasoning_effort = 'high';
-      const r = await fetch(ext ? ext.url : other ? 'https://openrouter.ai/api/v1/chat/completions' : 'https://api.groq.com/openai/v1/chat/completions', {
+      if (web && !photo) {
+        Object.assign(request, { model: MODELS.fast, reasoning_effort: 'low', tools: [{ type: 'browser_search' }], tool_choice: 'required' });
+      }
+      const useExt = ext && !web, useOther = other && !web;
+      const r = await fetch(useExt ? ext.url : useOther ? 'https://openrouter.ai/api/v1/chat/completions' : 'https://api.groq.com/openai/v1/chat/completions', {
         method: 'POST',
-        headers: { Authorization: 'Bearer ' + (ext ? process.env[ext.key] : other ? OR_KEY : KEY), 'Content-Type': 'application/json' },
+        headers: { Authorization: 'Bearer ' + (useExt ? process.env[ext.key] : useOther ? OR_KEY : KEY), 'Content-Type': 'application/json' },
         body: JSON.stringify(request)
       });
       if (!r.ok) {

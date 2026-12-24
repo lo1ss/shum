@@ -71,6 +71,8 @@ nav button:hover svg,nav button[aria-pressed=true] svg{transform:rotate(0) scale
 #clip[data-on]{background:#34303f}
 .row button:not(:first-child){flex:none}
 #auth input{width:100%;margin-bottom:8px;border:0;border-radius:14px;padding:11px;background:#000;color:var(--fg);font:inherit;font-size:16px}
+#web{align-self:center;flex:none;font-size:12px;padding:5px 12px;margin-bottom:6px}
+#web[aria-pressed=true]{background:#34303f;outline:2px solid #fff}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 .ico{flex:none;width:44px;height:44px;padding:8px;position:relative;align-self:center}
 .ico svg{display:block;width:28px;height:28px;transform:rotate(-6deg)}
@@ -92,7 +94,7 @@ textarea{font-size:16px}#go{font-size:14px;padding:0 14px}
 <body>
 <main>
 <header><h1>шум</h1><select id="model" aria-label="Модель"><option value="fast">SHUM-1.5</option></select><button id="plan">Free</button><button id="new" title="Новый чат" aria-label="Новый чат">＋</button></header>
-<nav><button id="t1" title="Чат" aria-pressed="true"><svg viewBox="-1 -1 27 27" aria-hidden="true"><path d="M4 6q8-4 16 0 2 6-1 10l-7 1-7 4 1-6q-4-4-2-9z" transform="translate(2 2)" fill="#000" fill-rule="evenodd"/><path d="M4 6q8-4 16 0 2 6-1 10l-7 1-7 4 1-6q-4-4-2-9z" fill="currentColor" fill-rule="evenodd"/></svg><small>Чат</small></button><button id="t2" title="Чаты" aria-pressed="false"><svg viewBox="-1 -1 27 27" aria-hidden="true"><path d="M7 3l14 2-1 11-3-.4V8L7 7zM3 9l12 1-1 9-6-1-4 3 1-4-3-1z" transform="translate(2 2)" fill="#000" fill-rule="evenodd"/><path d="M7 3l14 2-1 11-3-.4V8L7 7zM3 9l12 1-1 9-6-1-4 3 1-4-3-1z" fill="currentColor" fill-rule="evenodd"/></svg><small>Чаты</small></button><button id="t3" title="Код" aria-pressed="false"><svg viewBox="-1 -1 27 27" aria-hidden="true"><path d="M8 6l-6 7 6 7M17 6l6 7-6 7M15 3l-5 20" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg><small>Код</small></button><button id="t4" title="Арт" aria-pressed="false"><svg viewBox="-1 -1 27 27" aria-hidden="true"><path fill="currentColor" d="M7 11q0-3 4-3h3q4 0 4 3v13H7zM10 4h5v3h-5zM18 2h3v3h-3zM21 6h3v3h-3zM22 1h3v3h-3z"/></svg><small>Арт</small></button><button id="call" title="Звонок"><svg viewBox="-1 -1 27 27" aria-hidden="true"><path d="M4 16v-3a9 9 0 0118 0v3" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path fill="currentColor" d="M2 15h6v8H5q-3 0-3-3zM18 15h6v5q0 3-3 3h-3z"/></svg><small>Звонок</small></button><button id="gear" title="Опции"><svg viewBox="-1 -1 27 27" aria-hidden="true"><path d="M10 2h4l1 3 3 1 3 3-2 3 2 3-3 4-3-1-1 4h-4l-1-3-3-1-3-3 2-3-2-3 3-4 3 1zM12 9a3 3 0 100 6 3 3 0 000-6z" transform="translate(2 2)" fill="#000" fill-rule="evenodd"/><path d="M10 2h4l1 3 3 1 3 3-2 3 2 3-3 4-3-1-1 4h-4l-1-3-3-1-3-3 2-3-2-3 3-4 3 1zM12 9a3 3 0 100 6 3 3 0 000-6z" fill="currentColor" fill-rule="evenodd"/></svg><small>Опции</small></button></nav>
+<nav><button id="t1" title="Чат" aria-pressed="true"><svg viewBox="-1 -1 27 27" aria-hidden="true"><path d="M4 6q8-4 16 0 2 6-1 10l-7 1-7 4 1-6q-4-4-2-9z" transform="translate(2 2)" fill="#000" fill-rule="evenodd"/><path d="M4 6q8-4 16 0 2 6-1 10l-7 1-7 4 1-6q-4-4-2-9z" fill="currentColor" fill-rule="evenodd"/></svg><small>Чат</small></button><button id="t2" title="Чаты" aria-pressed="false"><svg viewBox="-1 -1 27 27" aria-hidden="true"><path d="M7 3l14 2-1 11-3-.4V8L7 7zM3 9l12 1-1 9-6-1-4 3 1-4-3-1z" transform="translate(2 2)" fill="#000" fill-rule="evenodd"/><path d="M7 3l14 2-1 11-3-.4V8L7 7zM3 9l12 1-1 9-6-1-4 3 1-4-3-1z" fill="currentColor" fill-rule="evenodd"/></svg><small>Чаты</small></button><button id="t3" title="Код" aria-pressed="false"><svg viewBox="-1 -1 27 27" aria-hidden="true"><path d="M8 6l-6 7 6 7M17 6l6 7-6 7M15 3l-5 20" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg><small>Код</small></button><button id="call" title="Звонок"><svg viewBox="-1 -1 27 27" aria-hidden="true"><path d="M4 16v-3a9 9 0 0118 0v3" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path fill="currentColor" d="M2 15h6v8H5q-3 0-3-3zM18 15h6v5q0 3-3 3h-3z"/></svg><small>Звонок</small></button><button id="gear" title="Опции"><svg viewBox="-1 -1 27 27" aria-hidden="true"><path d="M10 2h4l1 3 3 1 3 3-2 3 2 3-3 4-3-1-1 4h-4l-1-3-3-1-3-3 2-3-2-3 3-4 3 1zM12 9a3 3 0 100 6 3 3 0 000-6z" transform="translate(2 2)" fill="#000" fill-rule="evenodd"/><path d="M10 2h4l1 3 3 1 3 3-2 3 2 3-3 4-3-1-1 4h-4l-1-3-3-1-3-3 2-3-2-3 3-4 3 1zM12 9a3 3 0 100 6 3 3 0 000-6z" fill="currentColor" fill-rule="evenodd"/></svg><small>Опции</small></button></nav>
 <section id="list" hidden></section>
 <section id="games" class="panel" hidden>
 <p id="gs" aria-live="polite">Напиши, что нужно: сайт, бот, игра, скрипт.</p>
@@ -105,12 +107,6 @@ textarea{font-size:16px}#go{font-size:14px;padding:0 14px}
 <textarea id="idea" rows="2" placeholder="Что сделать или что поменять" aria-label="Задание"></textarea>
 <div class="acts"><button id="make" class="main">Написать</button><button id="cp">Копировать</button><button id="run">Запустить</button><button id="dl">Скачать</button><button id="fresh">Новое</button></div>
 </section>
-<section id="pics" class="panel" hidden>
-<p id="ps" aria-live="polite">Опиши картинку.</p>
-<img id="art" alt="Сгенерированная картинка" hidden>
-<textarea id="want" rows="2" placeholder="Неоновый кот на крыше ночью" aria-label="Описание картинки"></textarea>
-<div class="acts"><button id="paint" class="main">Нарисовать</button><a id="save" download="shum.jpg" hidden>Скачать</a></div>
-</section>
 <div id="log" aria-live="polite">
 <canvas id="blob" width="480" height="480" aria-hidden="true"></canvas>
 <p id="hi">Ну что, о чём пошумим?</p>
@@ -120,6 +116,7 @@ textarea{font-size:16px}#go{font-size:14px;padding:0 14px}
 <button>Объясни тему по-простому</button>
 <button>Помоги ответить на сообщение</button>
 </div>
+<button id="web" aria-pressed="false">Поиск в интернете: выкл</button>
 <div class="bar">
 <input id="file" type="file" accept="image/*" hidden><button id="pic" class="ico" aria-label="Фото"><svg viewBox="-1 -1 27 27" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3zM12 9.5a4 4 0 100 8 4 4 0 000-8z" transform="translate(2 2)" fill="#000" fill-rule="evenodd"/><path d="M3 7h4l2-3h6l2 3h4v13H3zM12 9.5a4 4 0 100 8 4 4 0 000-8z" fill="currentColor" fill-rule="evenodd"/></svg></button>
 <input id="doc" type="file" accept=".txt,.md,.csv,.json,.js,.py,.html,.css,.log,.xml,text/*" hidden><button id="clip" class="ico" aria-label="Файл"><svg viewBox="-1 -1 27 27" aria-hidden="true"><path d="M5 2h9l6 6v14H5zM13 4v5h5zM8 12h9v2H8zM8 16h7v2H8z" transform="translate(2 2)" fill="#000" fill-rule="evenodd"/><path d="M5 2h9l6 6v14H5zM13 4v5h5zM8 12h9v2H8zM8 16h7v2H8z" fill="currentColor" fill-rule="evenodd"/></svg></button>
@@ -127,6 +124,8 @@ textarea{font-size:16px}#go{font-size:14px;padding:0 14px}
 <button id="go">Отправить</button>
 </div>
 </main>
+<dialog id="admin"><h2>Админ-панель</h2><p id="astat" style="white-space:pre-line;user-select:text"></p>
+<button id="mkplus">Код Plus</button> <button id="mkpro">Код Pro</button> <button id="aclose">Закрыть</button></dialog>
 <dialog id="set"><h2>Настройки</h2>
 <label>Характер <select id="style"><option value="">Обычный</option><option value="teacher">Учитель</option><option value="friend">Друг</option><option value="coder">Программист</option></select></label>
 <label>Крупный текст <input type="checkbox" id="big"></label>
@@ -138,7 +137,7 @@ textarea{font-size:16px}#go{font-size:14px;padding:0 14px}
 <input id="pw" type="password" placeholder="Пароль (от 8 символов)" autocomplete="current-password" aria-label="Пароль">
 <button id="in">Войти</button> <button id="reg">Регистрация</button>
 <div id="gbtn" style="display:flex;justify-content:center;margin:8px 0"></div></div><p id="msg" aria-live="polite"></p>
-<button id="setok" class="main">Готово</button></dialog>
+<button id="adm">Админ-панель</button> <button id="setok" class="main">Готово</button></dialog>
 <dialog id="phone"><h2>Звонок с SHUM</h2><p id="cs" aria-live="polite"></p><button id="hang" class="main">Завершить</button></dialog>
 <script>
 const $=s=>document.querySelector(s),log=$('#log'),q=$('#q'),go=$('#go'),main=$('main');
@@ -177,7 +176,7 @@ function warn(n){return n?'⚠ Лимит скоро кончится. Оста�
 function copyBtn(el,text){
  const b=document.createElement('button');b.className='copy';b.textContent='Копировать';
  b.onclick=async()=>{try{await navigator.clipboard.writeText(text);b.textContent='Скопировано'}catch(e){b.textContent='Не вышло'}setTimeout(()=>b.textContent='Копировать',1500)};
- el.after(b);
+ el.after(b);translateBtn(b,text);
  const m=text.match(/```(\w*)\n([\s\S]*?)```/);
  if(m){const d=document.createElement('button');d.className='copy';d.textContent='Скачать файл';
   d.onclick=()=>download(m[2],'shum.'+({javascript:'js',python:'py',markdown:'md'}[m[1]]||m[1]||'txt'));el.after(d)}
@@ -193,10 +192,28 @@ function toHtml(text,title){
 }
 function add(cls,text,pic){const d=document.createElement('div');d.className='m '+cls;d.textContent=text;
  if(pic){const i=new Image();i.src=pic;i.alt='Фото';d.prepend(i)}log.append(d);log.scrollTop=log.scrollHeight;return d}
+const DRAW=/^\s*(нарисуй|(сгенерируй|создай|сделай)( мне)? (фото|картинк|изображени|арт))|^\s*(draw |generate (an? )?(image|photo|picture))/i;
+async function paint(text){
+ log.querySelectorAll('.redo').forEach(b=>b.remove());
+ main.classList.add('chat');q.value='';add('u',text);
+ const chat=cur,out=add('a','Рисую…');busy=true;
+ try{
+  const d=await api({mode:'image',messages:[{role:'user',content:text}]}),pic='data:image/jpeg;base64,'+d.image;
+  chat.hist=[...chat.hist,{role:'user',content:text},{role:'assistant',content:'[картинка по запросу: '+text+']',show:'Готово.',img:pic}];
+  chats=[chat,...chats.filter(x=>x!==chat)];save();
+  if(cur===chat){open_(chat);if(d.left<=5)add('a',warn(d.left))}
+ }catch(e){out.textContent=e.message||'Не получилось нарисовать.';q.value=text}
+ finally{busy=false}
+}
+function saveLink(el,pic){
+ const b=document.createElement('button');b.className='copy';b.textContent='Скачать картинку';
+ b.onclick=()=>{const a=document.createElement('a');a.href=pic;a.download='shum.jpg';a.click()};el.after(b);
+}
 async function send(text,label){
  text=(text||q.value).trim();
  if(busy){ctl.abort();return}
  if(!text&&!img&&!file)return;
+ if(!img&&!file&&DRAW.test(text))return paint(text);
  const mem=text.match(/^запомни[,: ]+([\s\S]+)/i);
  if(mem){$('#mem').value=($('#mem').value+'\n'+mem[1]).trim().slice(-1500);$('#set').onchange()}
  const pic=img,doc=file;setImg(null);setFile(null);
@@ -209,7 +226,7 @@ async function send(text,label){
  answer='';const chat=cur,msgs=[...chat.hist,{role:'user',content:full,show:label,img:pic||undefined}];
  try{
   let pass='';try{pass=localStorage.getItem('shum-pass')||''}catch(e){}
-  const ask=()=>fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},signal:c.signal,body:JSON.stringify({pass,memory:$('#mem').value,style:$('#style').value,model:$('#model').value,messages:msgs.slice(-21)})});
+  const ask=()=>fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},signal:c.signal,body:JSON.stringify({pass,web:$('#web').getAttribute('aria-pressed')==='true',memory:$('#mem').value,style:$('#style').value,model:$('#model').value,messages:msgs.slice(-21)})});
   let res=await ask();
   if(res.status===401){
    pass=prompt('Пароль от Шума')||'';res=await ask();
@@ -242,8 +259,8 @@ go.onclick=()=>send();
 q.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();if(!busy)send()}};
 document.querySelectorAll('#tips button').forEach(b=>b.onclick=()=>send(b.textContent));
 function tab(n){
- $('#list').hidden=n!==2;$('#games').hidden=n!==3;$('#pics').hidden=n!==4;log.hidden=$('#tips').hidden=$('.bar').hidden=n!==1;
- [1,2,3,4].forEach(i=>$('#t'+i).setAttribute('aria-pressed',i===n));
+ $('#list').hidden=n!==2;$('#games').hidden=n!==3;log.hidden=$('#tips').hidden=$('.bar').hidden=n!==1;
+ [1,2,3].forEach(i=>$('#t'+i).setAttribute('aria-pressed',i===n));
  if(n===2)render();
 }
 function redoBtn(){
@@ -302,19 +319,11 @@ $('#dl').onclick=()=>{
  const l=document.createElement('a');l.href=URL.createObjectURL(new Blob([b?b[2]:code]));l.download='code.'+ext;l.click();
 };
 $('#fresh').onclick=()=>{show('');$('#idea').value='';$('#gs').textContent='Напиши, что нужно.'};
-$('#paint').onclick=()=>{
- const want=$('#want').value.trim();if(!want)return;
- work($('#paint'),$('#ps'),'Рисую…',async()=>{
-  const d=await api({mode:'image',messages:[{role:'user',content:want}]});
-  const url='data:image/jpeg;base64,'+d.image;
-  $('#art').src=$('#save').href=url;$('#art').hidden=$('#save').hidden=false;return d;
- });
-};
 function open_(chat){
  if(ctl)ctl.abort();ctl=null;cur=chat;q.value='';setImg(null);
  log.querySelectorAll('.m,.copy').forEach(m=>m.remove());
  main.classList.toggle('chat',chat.hist.length>0);
- chat.hist.forEach(m=>{const el=add(m.role==='user'?'u':'a',m.show||m.content,m.img);if(m.role==='assistant')copyBtn(el,m.content)});
+ chat.hist.forEach(m=>{const el=add(m.role==='user'?'u':'a',m.show||m.content,m.img);if(m.role==='assistant'){if(m.img)saveLink(el,m.img);else copyBtn(el,m.content)}});
  redoBtn();
  tab(1);
 }
@@ -331,7 +340,13 @@ function render(){
    chats=chats.filter(x=>x!==chat);save();
    if(cur===chat){open_({hist:[]});tab(2)}else render();
   };
-  row.append(o,pin,del);list.append(row);
+  const sh=document.createElement('button');sh.textContent='Поделиться';
+  sh.onclick=async()=>{
+   if(!confirm('Любой со ссылкой сможет прочитать этот чат 30 дней. Создать ссылку?'))return;
+   try{const d=await api({mode:'share',messages:chat.hist.map(m=>({role:m.role,content:m.content,show:m.show}))});prompt('Ссылка на чат, скопируй:',location.origin+'/?s='+d.id)}
+   catch(e){alert(e.message)}
+  };
+  row.append(o,pin,sh,del);list.append(row);
  });
 }
 async function acc(body){
@@ -452,10 +467,35 @@ $('#call').onclick=()=>{
 $('#phone').onclose=()=>{calling=false;if(rec)rec.abort();if(window.speechSynthesis)speechSynthesis.cancel()};
 $('#hang').onclick=()=>$('#phone').close();
 if(user)pull();
+$('#web').onclick=()=>{
+ const on=$('#web').getAttribute('aria-pressed')!=='true';
+ $('#web').setAttribute('aria-pressed',on);$('#web').textContent='Поиск в интернете: '+(on?'вкл':'выкл');
+};
+function translateBtn(after,text){
+ const b=document.createElement('button');b.className='copy';b.textContent='Перевести';
+ b.onclick=async()=>{
+  b.disabled=true;b.textContent='Перевожу…';
+  try{const d=await api({mode:'translate',text});const el=document.createElement('div');el.className='m a';el.textContent=d.text;b.after(el);b.textContent='Переведено'}
+  catch(e){b.textContent=e.message;b.disabled=false}
+ };
+ after.after(b);
+}
+let adminCode='';
+async function adm(extra){
+ try{
+  const d=await api({mode:'admin',admin:adminCode,...extra});
+  $('#astat').textContent=d.code?'Новый код (скопируй, повторно не покажу):\n'+d.code+(d.saved?'':'\nБез базы он пропадёт после перезапуска.'):'Сообщений: '+d.messages+'\nПосетителей: '+d.people+'\nСчитаю с '+d.since+' UTC';
+ }catch(e){$('#astat').textContent=e.message}
+}
+$('#adm').onclick=()=>{adminCode=prompt('Код админа')||'';if(!adminCode)return;$('#set').close();$('#admin').showModal();adm({})};
+$('#mkplus').onclick=()=>adm({action:'create',newPlan:'plus'});
+$('#mkpro').onclick=()=>adm({action:'create',newPlan:'pro'});
+$('#aclose').onclick=()=>$('#admin').close();
+const shared=new URLSearchParams(location.search).get('s');
+if(shared)api({mode:'shared',share:shared}).then(d=>open_({hist:d.hist})).catch(e=>add('a',e.message));
 $('#t1').onclick=()=>tab(1);
 $('#t2').onclick=()=>tab(2);
 $('#t3').onclick=()=>tab(3);
-$('#t4').onclick=()=>tab(4);
 $('#new').onclick=()=>open_({hist:[]});
 const x=$('#blob').getContext('2d'),still=matchMedia('(prefers-reduced-motion:reduce)').matches;
 let t=0,speed=1,px=0,py=0;
