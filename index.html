@@ -70,6 +70,7 @@ nav button:hover svg,nav button[aria-pressed=true] svg{transform:rotate(0) scale
 #set{max-height:92vh;overflow:auto}
 #clip[data-on]{background:#34303f}
 .row button:not(:first-child){flex:none}
+#auth input{width:100%;margin-bottom:8px;border:0;border-radius:14px;padding:11px;background:#000;color:var(--fg);font:inherit;font-size:16px}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 .ico{flex:none;width:44px;height:44px;padding:8px;position:relative;align-self:center}
 .ico svg{display:block;width:28px;height:28px;transform:rotate(-6deg)}
@@ -132,16 +133,20 @@ textarea{font-size:16px}#go{font-size:14px;padding:0 14px}
 <label>Без анимаций <input type="checkbox" id="calm"></label>
 <label>Озвучивать ответы <input type="checkbox" id="voice"></label>
 <label for="mem">Память: что SHUM должен знать о тебе</label><textarea id="mem" rows="3" maxlength="1500" style="width:100%;background:#000;border-radius:14px"></textarea>
-<p id="who"></p><div id="gbtn" style="display:flex;justify-content:center;margin:8px 0"></div>
+<p id="who"></p><div id="auth">
+<input id="login" placeholder="Логин" autocomplete="username" aria-label="Логин">
+<input id="pw" type="password" placeholder="Пароль (от 8 символов)" autocomplete="current-password" aria-label="Пароль">
+<button id="in">Войти</button> <button id="reg">Регистрация</button>
+<div id="gbtn" style="display:flex;justify-content:center;margin:8px 0"></div></div><p id="msg" aria-live="polite"></p>
 <button id="setok" class="main">Готово</button></dialog>
 <dialog id="phone"><h2>Звонок с SHUM</h2><p id="cs" aria-live="polite"></p><button id="hang" class="main">Завершить</button></dialog>
 <script>
 const $=s=>document.querySelector(s),log=$('#log'),q=$('#q'),go=$('#go'),main=$('main');
 let answer='',calling=false,rec=null,chats=[],cur={hist:[]},ctl=null,busy=false;
 let key='shum',user=null,file=null;
-try{user=JSON.parse(localStorage.getItem('shum-user'));if(user)key='shum:'+user.sub}catch(e){}
+try{user=JSON.parse(localStorage.getItem('shum-user'));if(user&&user.token)key='shum:'+user.uid;else user=null}catch(e){}
 try{const s=JSON.parse(localStorage.getItem(key));if(Array.isArray(s))chats=s}catch(e){}
-function save(){try{localStorage.setItem(key,JSON.stringify(chats,(k,v)=>k==='img'?undefined:v))}catch(e){}}
+function save(){try{localStorage.setItem(key,JSON.stringify(chats,(k,v)=>k==='img'?undefined:v))}catch(e){}push()}
 let img=null;
 function setImg(v){img=v;$('#pic').toggleAttribute('data-on',!!v)}
 $('#pic').onclick=()=>{if(img)setImg(null);else $('#file').click()};
@@ -312,29 +317,60 @@ function render(){
   row.append(o,pin,del);list.append(row);
  });
 }
-function setUser(u){
- user=u;key=u?'shum:'+u.sub:'shum';
+async function acc(body){
+ let pass='';try{pass=localStorage.getItem('shum-pass')||''}catch(e){}
+ const res=await fetch('/api/chat',{method:'POST',body:JSON.stringify({...body,pass,token:user&&user.token})});
+ const d=await res.json();
+ if(res.status===403&&user)setUser(null);
+ if(!res.ok)throw new Error(d.error);return d;
+}
+let timer=0;
+function push(){
+ if(!user)return;clearTimeout(timer);
+ timer=setTimeout(async()=>{
+  let list=chats.slice(0,50);
+  const pack=()=>JSON.stringify({chats:list,set:settings()},(k,v)=>k==='img'?undefined:v);
+  let data=pack();while(data.length>400000&&list.length>1){list=list.slice(0,-1);data=pack()}
+  try{await acc({mode:'save',data})}catch(e){$('#msg').textContent='Не сохранилось в аккаунт: '+e.message}
+ },800);
+}
+function settings(){return{mem:$('#mem').value,style:$('#style').value,big:$('#big').checked,calm:$('#calm').checked,voice:$('#voice').checked}}
+function fill(v){$('#style').value=v.style||'';$('#mem').value=v.mem||'';['big','calm','voice'].forEach(k=>$('#'+k).checked=!!v[k]);document.body.classList.toggle('big',!!v.big);document.body.classList.toggle('calm',!!v.calm)}
+async function pull(){
  try{
-  u?localStorage.setItem('shum-user',JSON.stringify(u)):localStorage.removeItem('shum-user');
-  const saved=JSON.parse(localStorage.getItem(key));
-  if(saved)chats=saved;else if(u)save();else chats=[];
- }catch(e){}
+  const d=await acc({mode:'load'});
+  if(!d.data){push();return}
+  const v=JSON.parse(d.data);chats=v.chats||[];fill(v.set||{});
+  try{localStorage.setItem(key,JSON.stringify(chats))}catch(e){}
+  if(!busy){open_({hist:[]})}
+ }catch(e){$('#msg').textContent=e.message}
+}
+function setUser(u){
+ clearTimeout(timer);user=u;key=u?'shum:'+u.uid:'shum';
+ try{u?localStorage.setItem('shum-user',JSON.stringify(u)):localStorage.removeItem('shum-user')}catch(e){}
+ let local=null;try{local=JSON.parse(localStorage.getItem(key))}catch(e){}
+ if(u)chats=local||chats;else{chats=local||[];fill({});try{localStorage.removeItem('shum-set')}catch(e){}}
  open_({hist:[]});account();
+ if(u)pull();
 }
 function account(){
- $('#who').textContent=user?'Вошёл: '+user.name:'';
- if(user){const b=document.createElement('button');b.textContent='Выйти';b.onclick=()=>setUser(null);$('#who').append(' ',b)}
- $('#gbtn').hidden=!!user;
+ $('#who').textContent=user?'Вошёл: '+user.name+' ':'';
+ if(user){const b=document.createElement('button');b.textContent='Выйти';b.onclick=async()=>{try{await acc({mode:'logout'})}catch(e){}setUser(null)};$('#who').append(b)}
+ $('#auth').hidden=!!user;
 }
+async function enter(body){
+ $('#msg').textContent='Подожди…';
+ try{const d=await acc(body);$('#msg').textContent='';$('#pw').value='';setUser({token:d.token,name:d.name,uid:d.uid})}
+ catch(e){$('#msg').textContent=e.message}
+}
+$('#in').onclick=()=>enter({mode:'login',name:$('#login').value,password:$('#pw').value});
+$('#reg').onclick=()=>enter({mode:'register',name:$('#login').value,password:$('#pw').value});
 let gid='';
 function google_(id){
  if(!id||gid)return;gid=id;
  const sc=document.createElement('script');sc.src='https://accounts.google.com/gsi/client';
  sc.onload=()=>{
-  google.accounts.id.initialize({client_id:id,callback:r=>{
-   const p=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(r.credential.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0))));
-   setUser({sub:p.sub,name:p.name||p.email});
-  }});
+  google.accounts.id.initialize({client_id:id,callback:r=>enter({mode:'google',credential:r.credential})});
   google.accounts.id.renderButton($('#gbtn'),{theme:'filled_black',shape:'pill',text:'signin_with'});
  };
  document.head.append(sc);
@@ -361,7 +397,7 @@ try{set_=JSON.parse(localStorage.getItem('shum-set'))||{}}catch(e){}
 function apply(){document.body.classList.toggle('big',$('#big').checked);document.body.classList.toggle('calm',$('#calm').checked)}
 $('#style').value=set_.style||'';$('#mem').value=set_.mem||'';['big','calm','voice'].forEach(k=>$('#'+k).checked=!!set_[k]);apply();
 $('#set').onchange=()=>{
- apply();
+ apply();push();
  try{localStorage.setItem('shum-set',JSON.stringify({mem:$('#mem').value,style:$('#style').value,big:$('#big').checked,calm:$('#calm').checked,voice:$('#voice').checked}))}catch(e){}
 };
 $('#gear').onclick=()=>$('#set').showModal();
@@ -398,6 +434,7 @@ $('#call').onclick=()=>{
 };
 $('#phone').onclose=()=>{calling=false;if(rec)rec.abort();if(window.speechSynthesis)speechSynthesis.cancel()};
 $('#hang').onclick=()=>$('#phone').close();
+if(user)pull();
 $('#t1').onclick=()=>tab(1);
 $('#t2').onclick=()=>tab(2);
 $('#t3').onclick=()=>tab(3);

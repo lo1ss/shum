@@ -96,6 +96,69 @@ const STYLES = {
   coder: ' Ты опытный программист: давай точные ответы и код.'
 };
 
+// Аккаунты хранятся в Upstash Redis: диск бесплатного Render стирается при перезапуске
+const crypto = require('crypto');
+const DB = process.env.UPSTASH_REDIS_REST_URL;
+const attempts = new Map();
+
+async function db(...command) {
+  const r = await fetch(DB, { method: 'POST', headers: { Authorization: 'Bearer ' + process.env.UPSTASH_REDIS_REST_TOKEN }, body: JSON.stringify(command) });
+  const d = await r.json();
+  if (d.error) throw new Error(d.error);
+  return d.result;
+}
+
+const scrypt = (password, salt) => crypto.scryptSync(password, salt, 64).toString('hex');
+
+async function startSession(res, uid, name) {
+  const token = crypto.randomBytes(32).toString('hex');
+  await db('SET', 'session:' + token, uid, 'EX', 2592000);
+  send(res, 200, { token, uid, name });
+}
+
+async function account(req, res, { mode, login, password, credential, token, data }) {
+  if (!DB) return send(res, 500, { error: 'Аккаунты не настроены: добавь переменные Upstash.' });
+
+  if (mode === 'register' || mode === 'login') {
+    const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress).split(',')[0];
+    let a = attempts.get(ip);
+    if (!a || Date.now() > a.until) attempts.set(ip, a = { n: 0, until: Date.now() + 900000 });
+    if (++a.n > 10) return send(res, 429, { error: 'Слишком много попыток. Подожди 15 минут.' });
+    const name = String(login || '').trim();
+    const pw = String(password || '');
+    if (!/^[a-zа-яё0-9_]{3,20}$/i.test(name)) return send(res, 400, { error: 'Логин: 3–20 букв, цифр или _.' });
+    if (pw.length < 8 || pw.length > 100) return send(res, 400, { error: 'Пароль: от 8 до 100 символов.' });
+    const key = 'user:' + name.toLowerCase();
+    if (mode === 'register') {
+      const salt = crypto.randomBytes(16).toString('hex');
+      const ok = await db('SET', key, JSON.stringify({ salt, hash: scrypt(pw, salt) }), 'NX');
+      if (!ok) return send(res, 409, { error: 'Такой логин уже занят.' });
+    } else {
+      const user = JSON.parse(await db('GET', key));
+      if (!user || !crypto.timingSafeEqual(Buffer.from(scrypt(pw, user.salt)), Buffer.from(user.hash))) {
+        return send(res, 401 + 2, { error: 'Неверный логин или пароль.' });
+      }
+    }
+    return startSession(res, 'p:' + name.toLowerCase(), name);
+  }
+
+  if (mode === 'google') {
+    const r = await fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(String(credential)));
+    const p = await r.json();
+    if (!r.ok || !process.env.GOOGLE_CLIENT_ID || p.aud !== process.env.GOOGLE_CLIENT_ID) return send(res, 403, { error: 'Google не подтвердил вход.' });
+    return startSession(res, 'g:' + p.sub, p.name || p.email);
+  }
+
+  const uid = /^[0-9a-f]{64}$/.test(token) && await db('GET', 'session:' + token);
+  if (!uid) return send(res, 403, { error: 'Войди в аккаунт заново.' });
+  if (mode === 'logout') await db('DEL', 'session:' + token);
+  if (mode === 'save') {
+    if (typeof data !== 'string' || data.length > 400000) return send(res, 413, { error: 'Слишком много данных.' });
+    await db('SET', 'data:' + uid, data);
+  }
+  send(res, 200, { data: mode === 'load' ? await db('GET', 'data:' + uid) : null });
+}
+
 http.createServer((req, res) => {
   if (req.method === 'GET' && req.url === '/') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
@@ -116,12 +179,15 @@ http.createServer((req, res) => {
   req.on('end', async () => {
     try {
       if (!KEY) return send(res, 500, { error: 'На сервере не задан GROQ_API_KEY.' });
-      const { pass, model, messages, mode, code, style, memory } = JSON.parse(body);
+      const { pass, model, messages, mode, code, style, memory, name: login, password, credential, token, data } = JSON.parse(body);
       const plan = getPlan(pass);
       if (!plan) return send(res, 401, { error: 'Неверный пароль.' });
       const rules = PLANS[plan];
       const others = plan === 'pro' ? await proModels() : [];
-      if (mode === 'plan') return send(res, 200, { plan, google: process.env.GOOGLE_CLIENT_ID || '', models: [...rules.models.map(id => ({ id, name: NAMES[id] })), ...others] });
+      if (mode === 'plan') return send(res, 200, { plan, google: DB ? process.env.GOOGLE_CLIENT_ID || '' : '', models: [...rules.models.map(id => ({ id, name: NAMES[id] })), ...others] });
+      if (['register', 'login', 'google', 'load', 'save', 'logout'].includes(mode)) {
+        return await account(req, res, { mode, login, password, credential, token, data });
+      }
       const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress).split(',')[0];
       const who = plan + ip;
       let u = used.get(who);
