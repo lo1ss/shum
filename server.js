@@ -38,6 +38,7 @@ async function nemotron() {
 }
 
 if (process.env.CF_ACCOUNT_ID) EXTERNAL.push({ id: 'llama', name: 'LEO-3.3', model: '@cf/meta/llama-3.3-70b-instruct-fp8-fast', key: 'CF_API_TOKEN', url: 'https://api.cloudflare.com/client/v4/accounts/' + process.env.CF_ACCOUNT_ID + '/ai/v1/chat/completions', plans: ['plus', 'pro'] });
+if (process.env.CF_ACCOUNT_ID) EXTERNAL.push({ id: 'gemma', name: 'NOVA-4.0', model: '@cf/google/gemma-4-26b-a4b-it', key: 'CF_API_TOKEN', url: 'https://api.cloudflare.com/client/v4/accounts/' + process.env.CF_ACCOUNT_ID + '/ai/v1/chat/completions', plans: ['plus', 'pro'] });
 const external = plan => EXTERNAL.filter(m => process.env[m.key] && m.plans.includes(plan));
 const NAMES = { fast: 'SHUM-1.5', smart: 'SHUM-3.0', think: 'SHUM-4.0', qwen: 'PYTH-1.5' };
 const used = new Map(); // счётчики сбрасываются по истечении окна тарифа и при перезапуске сервера
@@ -291,7 +292,7 @@ http.createServer((req, res) => {
       const other = !photo && others.some(m => m.id === model);
       const ext = !photo && external(plan).find(m => m.id === model);
       const name = photo ? 'qwen' : rules.models.includes(model) ? model : rules.models[0];
-      const request = { stream: true, ...(model === 'llama' && { max_tokens: 1500 }), model: ext ? ext.model : other ? model : MODELS[name], messages: [{ role: 'system', content: SYSTEM + (STYLES[style] || '') + (typeof memory === 'string' && memory ? '\nЧто пользователь просил помнить о себе: ' + memory.slice(0, 1500) : '') }, ...clean] };
+      const request = { stream: true, ...(model === 'llama' && { max_tokens: 1500 }), ...(model === 'gemma' && { max_tokens: 3000 }), model: ext ? ext.model : other ? model : MODELS[name], messages: [{ role: 'system', content: SYSTEM + (STYLES[style] || '') + (typeof memory === 'string' && memory ? '\nЧто пользователь просил помнить о себе: ' + memory.slice(0, 1500) : '') }, ...clean] };
       if (plan === 'pro' && !ext && !other && name === 'think') request.reasoning_effort = 'high';
       if (web && !photo) {
         Object.assign(request, { model: MODELS.fast, reasoning_effort: 'low', tools: [{ type: 'browser_search' }], tool_choice: 'required' });
