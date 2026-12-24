@@ -10,10 +10,46 @@ const MANIFEST = JSON.stringify({
   background_color: '#000000', theme_color: '#000000',
   icons: [{ src: '/icon.png', sizes: '192x192', type: 'image/png' }, { src: '/icon-512.png', sizes: '512x512', type: 'image/png' }]
 });
-const MODELS = { smart: 'openai/gpt-oss-120b', fast: 'openai/gpt-oss-20b', qwen: 'qwen/qwen3.8-27b' };
+const MODELS = { fast: 'openai/gpt-oss-20b', smart: 'openai/gpt-oss-120b', qwen: 'qwen/qwen3.8-27b' };
+const OR_KEY = process.env.OPENROUTER_API_KEY;
+const PLANS = {
+  free: { limit: 40, hours: 4, history: 11, models: ['fast'] },
+  plus: { limit: 100, hours: 4, history: 15, models: ['smart', 'fast', 'qwen'] },
+  pro: { limit: 500, hours: 4, history: 21, models: ['smart', 'fast', 'qwen'] }
+};
+const NAMES = { fast: 'Быстрая', smart: 'Мощная', qwen: 'Qwen (фото)' };
+const used = new Map(); // счётчики сбрасываются по истечении окна тарифа и при перезапуске сервера
+
+// Репозиторий открытый, поэтому здесь не сами промокоды, а их отпечатки (SHA-256)
+const CODES = {
+  'a058a7944617e3328c2629b9a42d19f8e112fc9e7d427d831daeb251965b1868': 'plus',
+  '595d4fbcbcb0069c9bdf1d03d0162fd9a1076f9e9bfbf37b10b8dcccd35c1785': 'pro'
+};
+
+function getPlan(pass) {
+  const hash = require('crypto').createHash('sha256').update(String(pass || '').trim()).digest('hex');
+  if (CODES[hash]) return CODES[hash];
+  if (process.env.PRO_CODE && pass === process.env.PRO_CODE) return 'pro';
+  if (process.env.PLUS_CODE && pass === process.env.PLUS_CODE) return 'plus';
+  return !PASSWORD || pass === PASSWORD ? 'free' : null;
+}
+
+let extra = [], extraTime = 0;
+async function proModels() {
+  if (!OR_KEY || Date.now() - extraTime < 3600000) return extra;
+  try {
+    const r = await fetch('https://openrouter.ai/api/v1/models');
+    const { data } = await r.json();
+    extra = data.filter(m => m.id.endsWith(':free')).slice(0, 25).map(m => ({ id: m.id, name: m.name.replace(' (free)', '') }));
+    extraTime = Date.now();
+  } catch (e) { console.error(e); }
+  return extra;
+}
+
 const SYSTEM = 'Ты Шум. Отвечай на языке пользователя: прямо, по фактам, коротко. Без извинений, сожалений, лести и вступлений. Если чего-то не знаешь, скажи это одной фразой и не выдумывай. Простой текст без Markdown.';
 
 const send = (res, code, data) => {
+  if (code === 200 && res.left !== undefined) data.left = res.left;
   res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' });
   res.end(JSON.stringify(data));
 };
@@ -61,26 +97,44 @@ http.createServer((req, res) => {
     try {
       if (!KEY) return send(res, 500, { error: 'На сервере не задан GROQ_API_KEY.' });
       const { pass, model, messages, mode, code } = JSON.parse(body);
-      if (PASSWORD && pass !== PASSWORD) return send(res, 401, { error: 'Неверный пароль.' });
+      const plan = getPlan(pass);
+      if (!plan) return send(res, 401, { error: 'Неверный пароль.' });
+      const rules = PLANS[plan];
+      const others = plan === 'pro' ? await proModels() : [];
+      if (mode === 'plan') return send(res, 200, { plan, models: [...rules.models.map(id => ({ id, name: NAMES[id] })), ...others] });
+      const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress).split(',')[0];
+      const who = plan + ip;
+      let u = used.get(who);
+      if (!u || Date.now() >= u.until) used.set(who, u = { count: 0, until: Date.now() + rules.hours * 3600000 });
+      if (u.count >= rules.limit) {
+        const min = Math.ceil((u.until - Date.now()) / 60000);
+        return send(res, 429, { error: 'Лимит ' + rules.limit + ' сообщений закончился. Обновится через ' + Math.floor(min / 60) + ' ч ' + (min % 60) + ' мин.' });
+      }
+      u.count++;
+      res.left = rules.limit - u.count;
       if (mode === 'game') return await makeGame(res, String(messages[0].content), String(code || ''));
-      const list = messages.filter(m => ['user', 'assistant'].includes(m.role) && typeof m.content === 'string');
+      const list = messages.filter(m => ['user', 'assistant'].includes(m.role) && typeof m.content === 'string').slice(-rules.history);
       // Отправляем только последнее фото: у бесплатного тарифа мало токенов
       const photo = list.findLast(m => m.role === 'user' && typeof m.img === 'string' && m.img.startsWith('data:image/jpeg;base64,'));
       const clean = list.map(m => ({
         role: m.role,
         content: m === photo ? [{ type: 'text', text: m.content }, { type: 'image_url', image_url: { url: m.img } }] : m.content
       }));
-      const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      const other = !photo && others.some(m => m.id === model);
+      const name = photo ? 'qwen' : rules.models.includes(model) ? model : rules.models[0];
+      const request = { model: other ? model : MODELS[name], messages: [{ role: 'system', content: SYSTEM }, ...clean] };
+      if (plan === 'pro' && !other && name === 'smart') request.reasoning_effort = 'high';
+      const r = await fetch(other ? 'https://openrouter.ai/api/v1/chat/completions' : 'https://api.groq.com/openai/v1/chat/completions', {
         method: 'POST',
-        headers: { Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: photo ? MODELS.qwen : MODELS[model] || MODELS.smart, messages: [{ role: 'system', content: SYSTEM }, ...clean] })
+        headers: { Authorization: 'Bearer ' + (other ? OR_KEY : KEY), 'Content-Type': 'application/json' },
+        body: JSON.stringify(request)
       });
       if (!r.ok) {
         console.error(r.status, await r.text());
         return send(res, 502, { error: r.status === 429 ? 'Лимит исчерпан, подожди немного.' : 'Ошибка модели: ' + r.status });
       }
       const data = await r.json();
-      const text = data.choices[0].message.content.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+      const text = (data.choices?.[0]?.message?.content || 'Модель не ответила. Выбери другую.').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
       send(res, 200, { text });
     } catch (e) {
       console.error(e);

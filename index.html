@@ -14,7 +14,7 @@ body{background:var(--bg);color:var(--fg);font:16px/1.5 Onest,system-ui,sans-ser
 main{height:100%;max-width:720px;margin:auto;display:flex;flex-direction:column;padding:14px 16px}
 header{display:flex;justify-content:space-between;align-items:center}
 h1{font:800 22px Unbounded,system-ui,sans-serif}
-select{margin-left:auto;margin-right:8px;font:600 15px Onest,system-ui,sans-serif;border:0;border-radius:99px;padding:10px 12px;background:var(--box);color:var(--fg)}
+select{max-width:40%;margin-left:auto;margin-right:8px;font:600 15px Onest,system-ui,sans-serif;border:0;border-radius:99px;padding:10px 12px;background:var(--box);color:var(--fg)}
 button{font:600 15px Onest,system-ui,sans-serif;cursor:pointer;border:0;border-radius:99px;padding:10px 18px;background:var(--box);color:var(--fg);transition:transform .15s}
 button:active{transform:scale(.92)}
 :focus-visible{outline:3px solid var(--sun);outline-offset:2px}
@@ -49,8 +49,8 @@ nav button[aria-pressed=true]{background:var(--sun);color:#000}
 </head>
 <body>
 <main>
-<header><h1>шум</h1><select id="model" aria-label="Модель"><option value="smart">Мощная</option><option value="fast">Быстрая</option><option value="qwen">Qwen</option></select><button id="new">Новый чат</button></header>
-<nav><button id="t1" aria-pressed="true">Чат</button><button id="t2" aria-pressed="false">Чаты</button><button id="t3" aria-pressed="false">Игры</button></nav>
+<header><h1>шум</h1><select id="model" aria-label="Модель"><option value="fast">Быстрая</option></select><button id="new">Новый чат</button></header>
+<nav><button id="t1" aria-pressed="true">Чат</button><button id="t2" aria-pressed="false">Чаты</button><button id="t3" aria-pressed="false">Игры</button><button id="plan">Free</button></nav>
 <section id="list" hidden></section>
 <section id="games" hidden>
 <iframe id="frame" sandbox="allow-scripts" title="Игра"></iframe>
@@ -90,6 +90,7 @@ $('#file').onchange=async e=>{
   setImg(c.toDataURL('image/jpeg',.82));
  }catch(err){add('a','Не получилось открыть это фото. Попробуй JPG или PNG.')}
 };
+function warn(n){return n?'⚠ Лимит скоро кончится. Осталось сообщений: '+n+'.':'⚠ Это было последнее сообщение. Лимит обновится позже.'}
 function copyBtn(el,text){
  const b=document.createElement('button');b.className='copy';b.textContent='Копировать';
  b.onclick=async()=>{try{await navigator.clipboard.writeText(text);b.textContent='Скопировано'}catch(e){b.textContent='Не вышло'}setTimeout(()=>b.textContent='Копировать',1500)};
@@ -108,7 +109,7 @@ async function send(text){
  const chat=cur,msgs=[...chat.hist,{role:'user',content:text,img:pic||undefined}];
  try{
   let pass='';try{pass=localStorage.getItem('shum-pass')||''}catch(e){}
-  const ask=()=>fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},signal:c.signal,body:JSON.stringify({pass,model:$('#model').value,messages:msgs.slice(-11)})});
+  const ask=()=>fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},signal:c.signal,body:JSON.stringify({pass,model:$('#model').value,messages:msgs.slice(-21)})});
   let res=await ask();
   if(res.status===401){
    pass=prompt('Пароль от Шума')||'';res=await ask();
@@ -117,6 +118,7 @@ async function send(text){
   const d=await res.json();
   if(!res.ok)throw new Error(d.error);
   out.textContent=d.text;copyBtn(out,d.text);
+  if(d.left<=5)add('a',warn(d.left));
   if(c===ctl){
    chat.hist=[...msgs,{role:'assistant',content:d.text}];
    chats=[chat,...chats.filter(x=>x!==chat)];save();redoBtn();
@@ -163,7 +165,7 @@ $('#make').onclick=async()=>{
   const d=await res.json();if(!res.ok)throw new Error(d.error);
   code=d.text;$('#frame').srcdoc=code;$('#idea').value='';
   try{localStorage.setItem('shum-game',code)}catch(e){}
-  $('#gs').textContent='Готово. Нажми на игру, чтобы играть, или напиши, что поменять.';
+  $('#gs').textContent=d.left<=5?warn(d.left):'Готово. Нажми на игру, чтобы играть, или напиши, что поменять.';
  }catch(e){$('#gs').textContent=e.message||'Не получилось. Попробуй ещё раз.'}
  finally{making=false;$('#make').disabled=$('#fresh').disabled=false}
 };
@@ -197,6 +199,21 @@ function render(){
   row.append(o,del);list.append(row);
  });
 }
+async function loadPlan(){
+ let pass='';try{pass=localStorage.getItem('shum-pass')||''}catch(e){}
+ try{
+  const res=await fetch('/api/chat',{method:'POST',body:JSON.stringify({pass,mode:'plan'})});if(!res.ok)return;
+  const d=await res.json();
+  $('#plan').textContent=d.plan==='pro'?'★ Pro':d.plan==='plus'?'Plus':'Free';
+  $('#model').textContent='';d.models.forEach(m=>$('#model').add(new Option(m.name,m.id)));
+ }catch(e){}
+}
+$('#plan').onclick=async()=>{
+ const code=prompt('Введи код Plus или Pro (или пароль сайта)');if(!code)return;
+ try{localStorage.setItem('shum-pass',code)}catch(e){}
+ await loadPlan();
+};
+loadPlan();
 $('#t1').onclick=()=>tab(1);
 $('#t2').onclick=()=>tab(2);
 $('#t3').onclick=()=>tab(3);
