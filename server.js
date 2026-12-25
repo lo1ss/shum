@@ -13,6 +13,7 @@ const MANIFEST = JSON.stringify({
 // Service worker: сначала сеть, без сети отдаём сохранённую страницу
 const SW = `self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open('shum-1').then(c => c.addAll(['/', '/icon.png']))); });
 self.addEventListener('activate', e => e.waitUntil(clients.claim()));
+self.addEventListener('notificationclick', e => { e.notification.close(); e.waitUntil(clients.matchAll({ type: 'window' }).then(l => l.length ? l[0].focus() : clients.openWindow('/'))); });
 self.addEventListener('fetch', e => {
   const path = new URL(e.request.url).pathname;
   if (e.request.method !== 'GET' || !['/', '/icon.png', '/icon-512.png', '/manifest.json'].includes(path)) return;
@@ -208,7 +209,13 @@ async function promoPlan(pass) {
   return promos.get(key) || (DB ? await db('GET', key) : null);
 }
 
-async function adminPanel(res, ip, code, action, newPlan) {
+// Настройки из админки и ответы, которые клиент может забрать после обрыва связи
+let config = { notice: '', off: false, noImages: false, noWeb: false };
+if (DB) db('GET', 'config').then(v => { if (v) Object.assign(config, JSON.parse(v)); }).catch(console.error);
+const jobs = new Map();
+setInterval(() => { for (const [k, v] of jobs) if (Date.now() > v.until) jobs.delete(k); }, 60000).unref();
+
+async function adminPanel(res, ip, code, action, newPlan, cfg) {
   const secret = process.env.ADMIN_CODE || '';
   if (secret.length < 12) return send(res, 500, { error: 'Задай ADMIN_CODE длиной от 12 символов.' });
   let a = attempts.get('admin' + ip);
@@ -225,7 +232,15 @@ async function adminPanel(res, ip, code, action, newPlan) {
     else promos.set('code:' + sha(made), plan);
     return send(res, 200, { code: made, saved: !!DB });
   }
-  send(res, 200, { messages: stats.messages, people: stats.people.size, since: stats.since });
+  if (action === 'config' && cfg) {
+    if (typeof cfg.notice === 'string') config.notice = cfg.notice.slice(0, 300);
+    for (const k of ['off', 'noImages', 'noWeb']) if (typeof cfg[k] === 'boolean') config[k] = cfg[k];
+    if (DB) await db('SET', 'config', JSON.stringify(config));
+  }
+  if (action === 'reset') used.clear();
+  if (action === 'clear' && DB) await db('DEL', 'reports');
+  const reports = action === 'reports' ? (DB ? await db('LRANGE', 'reports', 0, 19) : []).map(x => JSON.parse(x)) : undefined;
+  send(res, 200, { messages: stats.messages, people: stats.people.size, since: stats.since, config, reports });
 }
 
 async function translate(res, text) {
@@ -281,7 +296,7 @@ http.createServer((req, res) => {
   req.on('end', async () => {
     try {
       if (!KEY) return send(res, 500, { error: 'На сервере не задан GROQ_API_KEY.' });
-      const { pass, model, messages, mode, code, style, memory, web, admin, action, newPlan, share, text: source, name: login, password, credential, token, data } = JSON.parse(body);
+      const { pass, model, messages, mode, code, style, memory, web, admin, action, newPlan, share, text: source, name: login, password, credential, token, data, cfg, job, lite } = JSON.parse(body);
       if (mode === 'shared') {
         const saved = DB && /^[0-9a-f]{24}$/.test(share) && await db('GET', 'share:' + share);
         return saved ? send(res, 200, { hist: JSON.parse(saved) }) : send(res, 404, { error: 'Ссылка не найдена или устарела.' });
@@ -290,12 +305,13 @@ http.createServer((req, res) => {
       if (!plan) return send(res, 401, { error: 'Неверный пароль.' });
       const rules = PLANS[plan];
       const others = plan === 'pro' ? await proModels() : [];
-      if (mode === 'plan') return send(res, 200, { plan, google: DB ? process.env.GOOGLE_CLIENT_ID || '' : '', models: [...rules.models.map(id => ({ id, name: NAMES[id] })), ...external(plan).map(({ id, name }) => ({ id, name })), ...others] });
+      if (mode === 'plan') return send(res, 200, { plan, notice: config.notice, google: DB ? process.env.GOOGLE_CLIENT_ID || '' : '', models: [...rules.models.map(id => ({ id, name: NAMES[id] })), ...external(plan).map(({ id, name }) => ({ id, name })), ...others] });
       if (['register', 'login', 'google', 'load', 'save', 'logout'].includes(mode)) {
         return await account(req, res, { mode, login, password, credential, token, data });
       }
       const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress).split(',')[0];
-      if (mode === 'admin') return await adminPanel(res, ip, String(admin || ''), action, newPlan);
+      if (mode === 'admin' && (!DB || !/^[0-9a-f]{64}$/.test(token) || await db('GET', 'session:' + token) !== 'p:lo1ss')) return send(res, 403, { error: 'Админка доступна только аккаунту lo1ss.' });
+      if (mode === 'admin') return await adminPanel(res, ip, String(admin || ''), action, newPlan, cfg);
       if (mode === 'share') {
         if (!DB) return send(res, 500, { error: 'Чтобы делиться чатами, настрой базу Upstash.' });
         const hist = (Array.isArray(messages) ? messages : []).map(m => ({ role: m.role === 'user' ? 'user' : 'assistant', content: String(m.show || m.content) }));
@@ -304,6 +320,36 @@ http.createServer((req, res) => {
         const id = crypto.randomBytes(12).toString('hex');
         await db('SET', 'share:' + id, json, 'EX', 2592000);
         return send(res, 200, { id });
+      }
+      const jobId = typeof job === 'string' && /^[0-9-]{10,50}$/.test(job) ? job : '';
+      if (mode === 'job') {
+        const j = jobs.get(jobId);
+        return send(res, 200, j ? { done: j.done, text: j.text } : { missing: true });
+      }
+      if (config.off && mode !== 'report') return send(res, 503, { error: config.notice || 'Шум на обслуживании, зайди позже.' });
+      if (config.noImages && mode === 'image') return send(res, 403, { error: 'Картинки временно отключены.' });
+      // Память и жалобы не тратят лимит сообщений, но ограничены по частоте
+      if (mode === 'remember' || mode === 'report') {
+        const key = mode + ip;
+        let t = used.get(key);
+        if (!t || Date.now() >= t.until) used.set(key, t = { count: 0, until: Date.now() + 3600000 });
+        if (++t.count > (mode === 'report' ? 10 : 40)) return send(res, 429, { error: 'Слишком часто, попробуй позже.' });
+        if (mode === 'report') {
+          const item = JSON.stringify({ time: new Date().toISOString(), model: String(model).slice(0, 60), text: String(source || '').slice(0, 3000) });
+          console.log('ЖАЛОБА', item);
+          if (DB) { await db('LPUSH', 'reports', item); await db('LTRIM', 'reports', 0, 199); }
+          return send(res, 200, {});
+        }
+        const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ model: MODELS.fast, reasoning_effort: 'low', messages: [
+            { role: 'system', content: 'Из сообщения выпиши только долгосрочные факты о самом авторе: имя, возраст, город, учёба, работа, увлечения, предпочтения. Коротко, одной строкой. Не записывай пароли, ключи, номера документов и карт, адреса, здоровье, политику, религию и данные о других людях. Если фактов нет, ответь одним словом НЕТ.' },
+            { role: 'user', content: String(source || '').slice(0, 1000) }
+          ] })
+        });
+        const fact = r.ok ? String((await r.json()).choices[0].message.content || '').trim() : '';
+        return send(res, 200, { fact: /^нет[.!]?$/i.test(fact) ? '' : fact.slice(0, 200) });
       }
       const who = plan + ip;
       let u = used.get(who);
@@ -329,12 +375,16 @@ http.createServer((req, res) => {
       const other = !photo && others.some(m => m.id === model);
       const ext = !photo && external(plan).find(m => m.id === model);
       const name = photo ? 'qwen' : rules.models.includes(model) ? model : rules.models[0];
-      const request = { stream: true, ...(model === 'llama' && { max_tokens: 1500 }), ...(model === 'gemma' && { max_tokens: 3000 }), ...(model === 'scout' && { max_tokens: 1500 }), model: ext ? ext.model : other ? model : MODELS[name], messages: [{ role: 'system', content: SYSTEM + (STYLES[style] || '') + (typeof memory === 'string' && memory ? '\nЧто пользователь просил помнить о себе: ' + memory.slice(0, 1500) : '') }, ...clean] };
+      const request = { stream: true, ...(model === 'llama' && { max_tokens: 1500 }), ...(model === 'gemma' && { max_tokens: 3000 }), ...(model === 'scout' && { max_tokens: 1500 }), model: ext ? ext.model : other ? model : MODELS[name], messages: [{ role: 'system', content: SYSTEM + (STYLES[style] || '') + (typeof memory === 'string' && memory ? '\nЧто ты помнишь о пользователе из прошлых чатов (используй, только когда к месту): ' + memory.slice(0, 4600) : '') }, ...clean] };
       if (plan === 'pro' && !ext && !other && name === 'think') request.reasoning_effort = 'high';
-      if (web && !photo) {
+      if (lite && !photo) {
+        Object.assign(request, { model: MODELS.fast, reasoning_effort: 'low' });
+        request.messages[0].content += ' У пользователя слабый интернет: отвечай максимально кратко.';
+      }
+      if (web && !photo && !lite && !config.noWeb) {
         Object.assign(request, { model: MODELS.fast, reasoning_effort: 'low', tools: [{ type: 'browser_search' }], tool_choice: 'required' });
       }
-      const useExt = ext && !web, useOther = other && !web;
+      const useExt = ext && !web && !lite, useOther = other && !web && !lite;
       if (useExt && ext.id === 'atom') request.model = await nemotron();
       const r = await fetch(useExt ? ext.url : useOther ? 'https://openrouter.ai/api/v1/chat/completions' : 'https://api.groq.com/openai/v1/chat/completions', {
         method: 'POST',
@@ -347,6 +397,8 @@ http.createServer((req, res) => {
       }
       res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Left': String(res.left) });
       const decoder = new TextDecoder();
+      const saved = { done: false, text: '', until: Date.now() + 900000 };
+      if (jobId && jobs.size < 500) jobs.set(jobId, saved);
       let buffer = '';
       for await (const chunk of r.body) {
         buffer += decoder.decode(chunk, { stream: true });
@@ -354,9 +406,10 @@ http.createServer((req, res) => {
         buffer = lines.pop();
         for (const line of lines) {
           if (!line.startsWith('data: ') || line.includes('[DONE]')) continue;
-          try { res.write(JSON.parse(line.slice(6)).choices?.[0]?.delta?.content || ''); } catch (e) {}
+          try { const piece = JSON.parse(line.slice(6)).choices?.[0]?.delta?.content || ''; saved.text += piece; res.write(piece); } catch (e) {}
         }
       }
+      saved.done = true;
       res.end();
     } catch (e) {
       console.error(e);
