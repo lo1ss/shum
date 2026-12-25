@@ -243,6 +243,19 @@ http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     return fs.createReadStream(path.join(__dirname, 'index.html')).pipe(res);
   }
+  // Страница скачивания и сами файлы
+  const files = {
+    '/download': ['download.html', 'text/html; charset=utf-8'],
+    '/shum.apk': ['shum.apk', 'application/vnd.android.package-archive'],
+    '/shum.bat': ['shum.bat', 'application/octet-stream']
+  };
+  const file = req.method === 'GET' && files[req.url.split('?')[0]];
+  if (file) {
+    const full = path.join(__dirname, file[0]);
+    if (!fs.existsSync(full)) return send(res, 404, { error: 'Файл не найден' });
+    res.writeHead(200, { 'Content-Type': file[1], ...(file[0] !== 'download.html' && { 'Content-Disposition': 'attachment; filename="' + file[0] + '"' }) });
+    return fs.createReadStream(full).pipe(res);
+  }
   if (req.method === 'GET' && ICONS[req.url]) {
     res.writeHead(200, { 'Content-Type': 'image/png' });
     return res.end(ICONS[req.url]);
