@@ -141,6 +141,22 @@ textarea{font-size:16px}#go{font-size:14px;padding:0 14px}
 <dialog id="phone"><h2>Звонок с SHUM</h2><p id="cs" aria-live="polite"></p><button id="hang" class="main">Завершить</button></dialog>
 <script>
 const $=s=>document.querySelector(s),log=$('#log'),q=$('#q'),go=$('#go'),main=$('main');
+// Свои окна: в APK на WebView стандартные prompt, confirm и alert не открываются
+function ask(title,{value,secret,info}={}){
+ return new Promise(done=>{
+  const d=document.createElement('dialog'),p=document.createElement('p'),i=document.createElement('input'),ok=document.createElement('button'),no=document.createElement('button');
+  p.textContent=title;i.type=secret?'password':'text';i.value=value||'';i.style.cssText='width:100%;box-sizing:border-box;margin-bottom:10px';i.hidden=!!info;
+  ok.textContent='ОК';ok.className='main';no.textContent='Отмена';
+  const end=v=>{d.close();d.remove();done(v)};
+  ok.onclick=()=>end(info?true:i.value.trim());no.onclick=()=>end(null);
+  i.onkeydown=e=>{if(e.key==='Enter')ok.onclick()};d.oncancel=e=>{e.preventDefault();end(null)};
+  d.append(p,i,ok,' ',no);document.body.append(d);d.showModal();
+ });
+}
+// Пароль и код держим ещё и в памяти: в некоторых APK хранилище выключено
+let passMem='';
+function getPass(){try{return localStorage.getItem('shum-pass')||passMem}catch(e){return passMem}}
+function setPass(v){passMem=v;try{localStorage.setItem('shum-pass',v)}catch(e){}}
 let answer='',calling=false,rec=null,chats=[],cur={hist:[]},ctl=null,busy=false;
 let key='shum',user=null,file=null;
 try{user=JSON.parse(localStorage.getItem('shum-user'));if(user&&user.token)key='shum:'+user.uid;else user=null}catch(e){}
@@ -257,12 +273,12 @@ async function send(text,label){
  busy=true;go.textContent='Стоп';const c=ctl=new AbortController();
  answer='';const chat=cur,msgs=[...chat.hist,{role:'user',content:full,show:label,img:pic||undefined}];
  try{
-  let pass='';try{pass=localStorage.getItem('shum-pass')||''}catch(e){}
-  const ask=()=>fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},signal:c.signal,body:JSON.stringify({pass,web:$('#web').getAttribute('aria-pressed')==='true',memory:$('#mem').value,style:$('#style').value,model:$('#model').value,messages:msgs.slice(-21)})});
-  let res=await ask();
+  let pass=getPass();
+  const request=()=>fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},signal:c.signal,body:JSON.stringify({pass,web:$('#web').getAttribute('aria-pressed')==='true',memory:$('#mem').value,style:$('#style').value,model:$('#model').value,messages:msgs.slice(-21)})});
+  let res=await request();
   if(res.status===401){
-   pass=prompt('Пароль от Шума')||'';res=await ask();
-   if(res.ok){try{localStorage.setItem('shum-pass',pass)}catch(e){}}
+   pass=await ask('Пароль от Шума',{secret:true})||'';res=await request();
+   if(res.ok)setPass(pass);
   }
   if(!res.ok){const d=await res.json();throw new Error(d.error)}
   const reader=res.body.getReader(),dec=new TextDecoder();let raw='',text_='';
@@ -311,10 +327,10 @@ async function redo(){
  }
 }
 async function api(body){
- let pass='';try{pass=localStorage.getItem('shum-pass')||''}catch(e){}
- const ask=()=>fetch('/api/chat',{method:'POST',body:JSON.stringify({...body,pass})});
- let res=await ask();
- if(res.status===401){pass=prompt('Пароль от Шума')||'';res=await ask();if(res.ok){try{localStorage.setItem('shum-pass',pass)}catch(e){}}}
+ let pass=getPass();
+ const request=()=>fetch('/api/chat',{method:'POST',body:JSON.stringify({...body,pass})});
+ let res=await request();
+ if(res.status===401){pass=await ask('Пароль от Шума',{secret:true})||'';res=await request();if(res.ok)setPass(pass)}
  const d=await res.json();if(!res.ok)throw new Error(d.error);return d;
 }
 async function work(btn,status,wait,job){
@@ -374,15 +390,15 @@ function render(){
   };
   const sh=document.createElement('button');sh.textContent='Поделиться';
   sh.onclick=async()=>{
-   if(!confirm('Любой со ссылкой сможет прочитать этот чат 30 дней. Создать ссылку?'))return;
-   try{const d=await api({mode:'share',messages:chat.hist.map(m=>({role:m.role,content:m.content,show:m.show}))});prompt('Ссылка на чат, скопируй:',location.origin+'/?s='+d.id)}
-   catch(e){alert(e.message)}
+   if(!await ask('Любой со ссылкой сможет прочитать этот чат 30 дней. Создать ссылку?',{info:true}))return;
+   try{const d=await api({mode:'share',messages:chat.hist.map(m=>({role:m.role,content:m.content,show:m.show}))});await ask('Ссылка на чат, скопируй:',{value:location.origin+'/?s='+d.id})}
+   catch(e){await ask(e.message,{info:true})}
   };
   row.append(o,pin,sh,del);list.append(row);
  });
 }
 async function acc(body){
- let pass='';try{pass=localStorage.getItem('shum-pass')||''}catch(e){}
+ let pass=getPass();
  const res=await fetch('/api/chat',{method:'POST',body:JSON.stringify({...body,pass,token:user&&user.token})});
  const d=await res.json();
  if(res.status===403&&user)setUser(null);
@@ -432,6 +448,7 @@ $('#reg').onclick=()=>enter({mode:'register',name:$('#login').value,password:$('
 let gid='';
 function google_(id){
  if(!id||gid)return;gid=id;
+ if(/; wv\)/.test(navigator.userAgent)){$('#gbtn').textContent='Вход через Google в этом приложении не работает. Войди по логину или открой сайт в Chrome.';return}
  const sc=document.createElement('script');sc.src='https://accounts.google.com/gsi/client';
  sc.onload=()=>{
   google.accounts.id.initialize({client_id:id,callback:r=>enter({mode:'google',credential:r.credential})});
@@ -441,7 +458,7 @@ function google_(id){
 }
 account();
 async function loadPlan(){
- let pass='';try{pass=localStorage.getItem('shum-pass')||''}catch(e){}
+ let pass=getPass();
  try{
   const res=await fetch('/api/chat',{method:'POST',body:JSON.stringify({pass,mode:'plan'})});if(!res.ok)return;
   const d=await res.json();
@@ -451,8 +468,8 @@ async function loadPlan(){
  }catch(e){}
 }
 $('#plan').onclick=async()=>{
- const code=prompt('Введи код Plus или Pro (или пароль сайта)');if(!code)return;
- try{localStorage.setItem('shum-pass',code)}catch(e){}
+ const code=await ask('Введи код Plus или Pro (или пароль сайта)');if(!code)return;
+ setPass(code);
  await loadPlan();
 };
 loadPlan();
@@ -519,7 +536,7 @@ async function adm(extra){
   $('#astat').textContent=d.code?'Новый код (скопируй, повторно не покажу):\n'+d.code+(d.saved?'':'\nБез базы он пропадёт после перезапуска.'):'Сообщений: '+d.messages+'\nПосетителей: '+d.people+'\nСчитаю с '+d.since+' UTC';
  }catch(e){$('#astat').textContent=e.message}
 }
-$('#adm').onclick=()=>{adminCode=prompt('Код админа')||'';if(!adminCode)return;$('#set').close();$('#admin').showModal();adm({})};
+$('#adm').onclick=async()=>{adminCode=await ask('Код админа',{secret:true})||'';if(!adminCode)return;$('#set').close();$('#admin').showModal();adm({})};
 $('#mkplus').onclick=()=>adm({action:'create',newPlan:'plus'});
 $('#mkpro').onclick=()=>adm({action:'create',newPlan:'pro'});
 $('#aclose').onclick=()=>$('#admin').close();
