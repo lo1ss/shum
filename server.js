@@ -132,7 +132,8 @@ async function makeImage(res, prompt) {
 const STYLES = {
   teacher: ' Объясняй как терпеливый учитель: по шагам и с примером.',
   friend: ' Общайся как близкий друг: просто и тепло.',
-  coder: ' Ты опытный программист: давай точные ответы и код.'
+  coder: ' Ты опытный программист: давай точные ответы и код.',
+  tutor: ' Помогай учиться: не давай готовое решение. Дай одну подсказку или наводящий вопрос и жди ответ ученика, потом проверь его.'
 };
 
 // Аккаунты хранятся в Upstash Redis: диск бесплатного Render стирается при перезапуске
@@ -253,7 +254,58 @@ async function translate(res, text) {
   send(res, 200, { text: (await r.json()).choices[0].message.content });
 }
 
+// Telegram-бот: донаты и коды Plus/Pro за Telegram Stars. Включается переменной BOT_TOKEN
+const BOT = process.env.BOT_TOKEN;
+let botName = '';
+const PRICES = { plus: Number(process.env.PLUS_STARS) || 10, pro: Number(process.env.PRO_STARS) || 20, donate: 25 };
+async function tg(method, data) {
+  const r = await fetch('https://api.telegram.org/bot' + BOT + '/' + method, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data || {}) });
+  const d = await r.json();
+  if (!d.ok) throw new Error(d.description);
+  return d.result;
+}
+async function onUpdate(u) {
+  const q = u.pre_checkout_query;
+  // Без базы код пропадёт после перезапуска, поэтому продажу не принимаем
+  if (q) return tg('answerPreCheckoutQuery', { pre_checkout_query_id: q.id, ok: !!DB || q.invoice_payload === 'donate', error_message: 'Покупка временно недоступна.' });
+  const m = u.message;
+  if (!m) return;
+  const say = text => tg('sendMessage', { chat_id: m.chat.id, text });
+  const paid = m.successful_payment;
+  if (paid) {
+    console.log('ОПЛАТА', m.from.id, paid.invoice_payload, paid.total_amount, paid.telegram_payment_charge_id);
+    const plan = paid.invoice_payload;
+    if (plan === 'donate') return say('Спасибо за поддержку Шума!');
+    const code = plan.toUpperCase() + '-' + crypto.randomBytes(8).toString('hex').toUpperCase();
+    await db('SET', 'code:' + sha(code), plan);
+    return say('Спасибо! Твой код: ' + code + '\nВ Шуме нажми на кнопку тарифа сверху и вставь его.');
+  }
+  const cmd = String(m.text || '').split(/[ @]/)[0];
+  const item = { '/plus': ['plus', 'Шум Plus'], '/pro': ['pro', 'Шум Pro'], '/donate': ['donate', 'Донат Шуму'] }[cmd];
+  if (item) return tg('sendInvoice', { chat_id: m.chat.id, title: item[1], description: item[0] === 'donate' ? 'Поддержка проекта' : 'Код тарифа для приложения Шум', payload: item[0], currency: 'XTR', prices: [{ label: item[1], amount: PRICES[item[0]] }] });
+  if (cmd === '/paysupport') return say('Проблема с оплатой? Напиши сюда: ' + (process.env.SUPPORT_CONTACT || 'автору Шума'));
+  return say('/plus — купить Plus (' + PRICES.plus + ' ⭐)\n/pro — купить Pro (' + PRICES.pro + ' ⭐)\n/donate — поддержать\n/paysupport — помощь с оплатой');
+}
+async function runBot() {
+  let offset = 0;
+  for (;;) {
+    try {
+      if (!botName) botName = (await tg('getMe')).username;
+      for (const u of await tg('getUpdates', { offset, timeout: 30 })) {
+        await onUpdate(u);
+        offset = u.update_id + 1;
+      }
+    } catch (e) { console.error('Бот:', e.message); await new Promise(r => setTimeout(r, 5000)); }
+  }
+}
+if (BOT) runBot();
+
 http.createServer((req, res) => {
+  if (req.method === 'GET' && req.url === '/bot') {
+    if (!botName) return send(res, 404, { error: 'Бот пока не подключён.' });
+    res.writeHead(302, { Location: 'https://t.me/' + botName });
+    return res.end();
+  }
   if (req.method === 'GET' && req.url.split('?')[0] === '/') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     return fs.createReadStream(path.join(__dirname, 'index.html')).pipe(res);
@@ -261,6 +313,8 @@ http.createServer((req, res) => {
   // Страница скачивания и сами файлы
   const files = {
     '/download': ['download.html', 'text/html; charset=utf-8'],
+    '/camera': ['camera.html', 'text/html; charset=utf-8'],
+    '/lens': ['lens.html', 'text/html; charset=utf-8'],
     '/shum.apk': ['shum.apk', 'application/vnd.android.package-archive'],
     '/shum.bat': ['shum.bat', 'application/octet-stream']
   };
@@ -268,7 +322,7 @@ http.createServer((req, res) => {
   if (file) {
     const full = path.join(__dirname, file[0]);
     if (!fs.existsSync(full)) return send(res, 404, { error: 'Файл не найден' });
-    res.writeHead(200, { 'Content-Type': file[1], ...(file[0] !== 'download.html' && { 'Content-Disposition': 'attachment; filename="' + file[0] + '"' }) });
+    res.writeHead(200, { 'Content-Type': file[1], ...(!file[0].endsWith('.html') && { 'Content-Disposition': 'attachment; filename="' + file[0] + '"' }) });
     return fs.createReadStream(full).pipe(res);
   }
   if (req.method === 'GET' && ICONS[req.url]) {

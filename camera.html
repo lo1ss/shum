@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Шум: глаза и губы</title>
+<style>
+body{margin:0 auto;max-width:520px;padding:16px;background:#000;color:#f7f5ff;font:16px/1.5 system-ui,sans-serif}
+video{width:100%;border-radius:18px;transform:scaleX(-1);background:#17141f}
+button,input{font:inherit;border:0;border-radius:99px;padding:10px 16px;margin:4px 0;background:#17141f;color:#f7f5ff}
+button{background:#ff3d8b;color:#000;font-weight:600}
+a{color:#ffe14a}
+#gaze,#word{font-size:28px;font-weight:700;margin:8px 0}
+</style>
+</head>
+<body>
+<p><a href="/">← В чат</a></p>
+<video id="v" autoplay playsinline muted></video>
+<p><button id="start">Включить камеру</button> <span id="st">Видео обрабатывается на устройстве и никуда не отправляется.</span></p>
+<h2>Куда ты смотришь</h2>
+<p id="gaze">—</p>
+<button id="zero">Смотрю в центр — запомнить</button>
+<h2>Слова по губам</h2>
+<p>Запиши 3–5 своих слов, каждое по 2–3 раза. Потом нажми «Распознать» и скажи слово без звука.</p>
+<input id="name" placeholder="Слово" maxlength="20"> <button id="learn">Записать</button> <button id="read">Распознать</button> <button id="wipe">Стереть слова</button>
+<p id="word">—</p>
+<p id="list"></p>
+<script type="module">
+const $=s=>document.querySelector(s),BASE='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+const MOUTH=['jawOpen','mouthClose','mouthFunnel','mouthPucker','mouthSmileLeft','mouthSmileRight','mouthStretchLeft','mouthUpperUpLeft','mouthLowerDownLeft','mouthRollLower'];
+let face,rec=null,zero={h:0,v:0},now={h:0,v:0},seen=false,words=[];
+try{words=JSON.parse(localStorage.getItem('shum-lips'))||[]}catch(e){}
+const save=()=>{try{localStorage.setItem('shum-lips',JSON.stringify(words))}catch(e){}show()};
+const show=()=>{$('#list').textContent=words.length?'Записано: '+words.map(w=>w.name).join(', '):''};
+show();
+$('#start').onclick=async()=>{
+ $('#start').disabled=true;$('#st').textContent='Загружаю модель…';
+ try{
+  $('#v').srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user'}});
+  const {FaceLandmarker,FilesetResolver}=await import(BASE+'/vision_bundle.mjs');
+  face=await FaceLandmarker.createFromOptions(await FilesetResolver.forVisionTasks(BASE+'/wasm'),{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task'},runningMode:'VIDEO',outputFaceBlendshapes:true});
+  $('#st').textContent='Камера работает.';loop();
+ }catch(e){$('#st').textContent='Не получилось: разреши камеру или открой в Chrome/Safari.';$('#start').disabled=false}
+};
+function loop(){
+ requestAnimationFrame(loop);
+ if($('#v').readyState<2)return;
+ const cats=face.detectForVideo($('#v'),performance.now()).faceBlendshapes?.[0]?.categories;
+ seen=!!cats;
+ if(!cats){$('#gaze').textContent='Лица не видно';return}
+ const b=Object.fromEntries(cats.map(c=>[c.categoryName,c.score]));
+ now={h:(b.eyeLookOutLeft+b.eyeLookInRight-b.eyeLookInLeft-b.eyeLookOutRight)/2,v:(b.eyeLookUpLeft+b.eyeLookUpRight-b.eyeLookDownLeft-b.eyeLookDownRight)/2};
+ const h=now.h-zero.h,v=now.v-zero.v;
+ const dir=[v>.2?'вверх':v<-.2?'вниз':'',h>.25?'влево':h<-.25?'вправо':''].filter(Boolean).join(' и ');
+ $('#gaze').textContent=dir||'в центр';
+ if(rec)rec.push(MOUTH.map(k=>b[k]));
+}
+$('#zero').onclick=()=>{zero={...now}};
+function capture(){
+ return new Promise(done=>{
+  if(!face||!seen){$('#word').textContent='Сначала включи камеру и покажи лицо';return done(null)}
+  $('#word').textContent='Говори…';rec=[];
+  setTimeout(()=>{const r=rec;rec=null;done(r.length>8?r:null);if(r.length<=8)$('#word').textContent='Не вышло, повтори'},2000);
+ });
+}
+// Сравнение движений губ разной скорости (DTW)
+function dist(a,b){
+ let prev=[0,...b.map(()=>Infinity)];
+ for(const x of a){const row=[Infinity];b.forEach((y,j)=>row.push(Math.hypot(...x.map((n,k)=>n-y[k]))+Math.min(prev[j],prev[j+1],row[j])));prev=row}
+ return prev[b.length]/(a.length+b.length);
+}
+$('#learn').onclick=async()=>{
+ const name=$('#name').value.trim();if(!name){$('#word').textContent='Напиши слово';return}
+ const data=await capture();if(data){words.push({name,data});save();$('#word').textContent='Записал: '+name}
+};
+$('#read').onclick=async()=>{
+ if(!words.length){$('#word').textContent='Сначала запиши слова';return}
+ const data=await capture();if(!data)return;
+ const best=words.map(w=>({name:w.name,d:dist(data,w.data)})).sort((a,b)=>a.d-b.d)[0];
+ $('#word').textContent=best.d<.2?'Похоже на «'+best.name+'»':'Не узнал';
+};
+$('#wipe').onclick=()=>{words=[];save();$('#word').textContent='—'};
+</script>
+</body>
+</html>

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Шум: камера</title>
+<style>
+body{margin:0 auto;max-width:520px;padding:16px;background:#000;color:#f7f5ff;font:16px/1.5 system-ui,sans-serif}
+video{width:100%;max-height:55vh;border-radius:18px;background:#17141f}
+button,select{font:600 16px system-ui,sans-serif;border:0;border-radius:99px;padding:12px 18px;margin:4px 0;background:#17141f;color:#f7f5ff}
+.go{background:#ff3d8b;color:#000}
+a{color:#ffe14a}
+#out{white-space:pre-wrap}
+</style>
+</head>
+<body>
+<p><a href="/">← В чат</a></p>
+<video id="v" autoplay playsinline muted></video>
+<p><button id="what" class="go">Что это?</button> <button id="tr" class="go">Перевести</button></p>
+<p><label>Переводить на <select id="lang"><option>русский</option><option>английский</option><option>польский</option><option>немецкий</option><option>французский</option><option>испанский</option><option>китайский</option><option>японский</option><option>турецкий</option><option>украинский</option></select></label></p>
+<p id="out" aria-live="polite">Наведи камеру и нажми кнопку. Снимок отправится на сервер Шума.</p>
+<p id="find" hidden><a id="ya" target="_blank" rel="noopener">Найти в Яндексе</a> · <a id="gg" target="_blank" rel="noopener">Найти в Google</a></p>
+<script>
+const $=s=>document.querySelector(s),v=$('#v'),out=$('#out');
+try{$('#lang').value=localStorage.getItem('shum-lang')||'русский'}catch(e){}
+$('#lang').onchange=()=>{try{localStorage.setItem('shum-lang',$('#lang').value)}catch(e){}};
+navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}}}).then(s=>v.srcObject=s).catch(()=>out.textContent='Разреши камеру или открой сайт в Chrome или Safari.');
+async function ask(content,search){
+ if(!v.videoWidth){out.textContent='Камера ещё не готова';return}
+ const k=Math.min(1,768/Math.max(v.videoWidth,v.videoHeight)),c=document.createElement('canvas');
+ c.width=v.videoWidth*k;c.height=v.videoHeight*k;c.getContext('2d').drawImage(v,0,0,c.width,c.height);
+ $('#what').disabled=$('#tr').disabled=true;$('#find').hidden=true;out.textContent='Смотрю…';
+ try{
+  let pass='';try{pass=localStorage.getItem('shum-pass')||''}catch(e){}
+  const res=await fetch('/api/chat',{method:'POST',body:JSON.stringify({pass,messages:[{role:'user',content,img:c.toDataURL('image/jpeg',.8)}]})});
+  if(!res.ok)throw new Error((await res.json()).error);
+  const text=(await res.text()).replace(/<think>[\s\S]*?(<\/think>|$)/g,'').trim();
+  out.textContent=text||'Не получилось, попробуй ещё раз.';
+  if(search&&text){const q=encodeURIComponent(text.split('\n')[0].slice(0,100));$('#ya').href='https://yandex.ru/search/?text='+q;$('#gg').href='https://www.google.com/search?q='+q;$('#find').hidden=false}
+ }catch(e){out.textContent=e.message||'Нет связи.'}
+ $('#what').disabled=$('#tr').disabled=false;
+}
+$('#what').onclick=()=>ask('Что за предмет в центре кадра? Первой строкой только название, дальше 2–3 предложения: что это и для чего. Если не уверен, скажи об этом. Людей по лицу не называй.',true);
+$('#tr').onclick=()=>ask('Переведи весь текст на снимке на '+$('#lang').value+' язык. Выведи только перевод. Если текста нет, так и напиши.');
+</script>
+</body>
+</html>

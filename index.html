@@ -131,7 +131,7 @@ textarea{font-size:16px}#go{font-size:14px;padding:0 14px}
 <button id="mkplus">Код Plus</button> <button id="mkpro">Код Pro</button>
 <p><button id="anote">Объявление</button> <button id="aoff">Техработы</button> <button id="aimg">Картинки</button> <button id="aweb">Поиск</button> <button id="arep">Жалобы</button> <button id="aclr">Очистить жалобы</button> <button id="ares">Сбросить лимиты</button></p> <button id="aclose">Закрыть</button></dialog>
 <dialog id="set"><h2>Настройки</h2>
-<label>Характер <select id="style"><option value="">Обычный</option><option value="teacher">Учитель</option><option value="friend">Друг</option><option value="coder">Программист</option></select></label>
+<label>Характер <select id="style"><option value="">Обычный</option><option value="teacher">Учитель</option><option value="friend">Друг</option><option value="coder">Программист</option><option value="tutor">Подсказывай, не решай</option></select></label>
 <label>Крупный текст <input type="checkbox" id="big"></label>
 <label>Без анимаций <input type="checkbox" id="calm"></label>
 <label>Озвучивать ответы <input type="checkbox" id="voice"></label>
@@ -280,6 +280,10 @@ async function send(text,label){
  if(!text&&!img&&!file)return;
  if(!navigator.onLine)return offline(text);
  if(isLite()&&img){add('a','В режиме 2G фото не отправляются.');return}
+ const tm=!img&&!file&&text.match(/^таймер\s+(\d{1,3})\s*(сек|мин)/i);
+ if(tm){const sec=tm[1]*(tm[2].toLowerCase()==='мин'?60:1);main.classList.add('chat');q.value='';add('u',text);add('a','⏱ Таймер запущен. Не закрывай приложение.');setTimeout(()=>{add('a','⏰ Время вышло: '+text);try{navigator.vibrate(500)}catch(e){}notify('Время вышло')},sec*1000);return}
+ const vid=text.match(/^(?:(?:сделай|создай|сгенерируй)\s+)?видео[\s:,]+([\s\S]+)/i);
+ if(vid&&!img&&!file)return makeClip(text,vid[1]);
  if(!img&&!file&&DRAW.test(text))return paint(text);
  const mem=text.match(/^запомни[,: ]+([\s\S]+)/i);
  if(mem){$('#mem').value=($('#mem').value+'\n'+mem[1]).trim().slice(-1500);$('#set').onchange()}
@@ -330,6 +334,38 @@ async function send(text,label){
  }finally{busy=false;go.textContent='Отправить';log.scrollTop=log.scrollHeight}
 }
 go.onclick=()=>send();
+// Ролик из трёх ИИ-картинок: кадры рисует сервер, видео собирает сам телефон
+async function makeClip(text,idea){
+ main.classList.add('chat');q.value='';add('u',text);const out=add('a','Готовлю ролик…');
+ if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream){out.textContent='Этот браузер не умеет собирать видео. Открой Шум в Chrome или Safari.';return}
+ busy=true;go.disabled=true;
+ try{
+  const pics=[];
+  for(const [i,view] of ['wide shot','medium shot','close-up'].entries()){
+   out.textContent='Рисую кадр '+(i+1)+' из 3…';
+   const d=await api({mode:'image',messages:[{role:'user',content:idea+', cinematic, '+view}]});
+   const p=new Image();p.src='data:image/jpeg;base64,'+d.image;await p.decode();pics.push(p);
+  }
+  out.textContent='Собираю видео, не сворачивай приложение…';
+  const cv=document.createElement('canvas');cv.width=cv.height=720;const x=cv.getContext('2d');x.drawImage(pics[0],0,0,720,720);
+  const type=['video/mp4','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));
+  const rec_=new MediaRecorder(cv.captureStream(30),type?{mimeType:type}:{}),parts=[];
+  rec_.ondataavailable=e=>parts.push(e.data);const done=new Promise(r=>rec_.onstop=r);rec_.start();
+  const start=performance.now();
+  await new Promise(end=>{const draw=now=>{
+   const t=Math.max(0,now-start)/3000,i=Math.min(2,Math.floor(t));
+   const frame=(n,k,a)=>{const s=720*(1+.15*k);x.globalAlpha=a;x.drawImage(pics[n],(720-s)/2,(720-s)/2,s,s)};
+   frame(i,Math.min(1,t-i),1);if(i<2&&t-i>.8)frame(i+1,0,(t-i-.8)*5);
+   t<3?requestAnimationFrame(draw):end();
+  };requestAnimationFrame(draw)});
+  rec_.stop();await done;
+  const blob=new Blob(parts,{type:rec_.mimeType}),v=document.createElement('video');
+  v.src=URL.createObjectURL(blob);v.controls=v.loop=v.playsInline=true;v.style.cssText='width:100%;border-radius:14px';
+  const b=document.createElement('button');b.className='copy';b.textContent='Скачать видео';b.onclick=()=>download(blob,'shum.'+(blob.type.includes('mp4')?'mp4':'webm'));
+  out.textContent='';out.append(v);out.after(b);
+ }catch(e){out.textContent=e.message||'Ролик не получился. Попробуй ещё раз.'}
+ finally{busy=false;go.disabled=false;log.scrollTop=log.scrollHeight}
+}
 function isLite(){return $('#lite').checked||/2g/.test(navigator.connection?.effectiveType||'')}
 async function recover(job,signal){
  for(let i=0;i<60&&!signal.aborted;i++){
@@ -392,6 +428,17 @@ $('#fast').onclick=()=>{
  const d=document.createElement('dialog'),list=$('#cmds').value.split('\n').map(s=>s.trim()).filter(Boolean);
  const end=()=>{d.close();d.remove()};
  const btn=(t,f)=>{const b=document.createElement('button');b.textContent=t;b.style.cssText='display:block;width:100%;margin-bottom:6px';b.onclick=f;d.append(b)};
+ const study=t=>{q.value=t;end();q.focus()};
+ btn('📷 Разобрать задачу по фото',()=>{study('Разбери задачу на фото по шагам и объясни каждый.');$('#pic').click()});
+ btn('❓ Квиз по теме',()=>study('Проведи квиз: задавай по одному вопросу, жди мой ответ, в конце посчитай баллы. Тема: '));
+ btn('🃏 Карточки из конспекта',()=>study('Сделай карточки «вопрос — ответ» по конспекту:\n'));
+ btn('📝 Подготовка к контрольной',()=>study('Подготовь меня к контрольной: краткая теория, частые ошибки, 5 задач. Тема: '));
+ btn('🔍 Камера: что это и перевод',()=>location.href='/lens');
+ btn('🍳 Рецепт из того, что есть',()=>study('Предложи 3 простых блюда из этих продуктов: '));
+ btn('✂️ Пересказать текст коротко',()=>study('Перескажи коротко:\n'));
+ btn('🎲 Выбрать за меня',()=>{end();const a=['Да','Нет'];add('a','🎲 '+a[Math.random()*2|0])});
+ btn('🔑 Придумать пароль',()=>{end();const abc='abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!@#%';add('a','Пароль: '+[...crypto.getRandomValues(new Uint32Array(14))].map(n=>abc[n%abc.length]).join(''));main.classList.add('chat')});
+ btn('👁 Камера: глаза и губы',()=>location.href='/camera');
  list.forEach(c=>btn(c,()=>{q.value=c+' ';end();q.focus()}));
  btn('＋ Новая команда',async()=>{end();const c=await ask('Текст команды, например: Объясни простыми словами:');if(c){$('#cmds').value=[...list,c].join('\n');$('#set').onchange()}});
  btn('Закрыть',end);d.oncancel=()=>d.remove();document.body.append(d);d.showModal();
@@ -575,7 +622,7 @@ async function loadPlan(){
  }catch(e){}
 }
 $('#plan').onclick=async()=>{
- const code=await ask('Введи код Plus или Pro (или пароль сайта)');if(!code)return;
+ const code=await ask('Введи код Plus или Pro (или пароль сайта). Купить код: '+location.host+'/download#plus');if(!code)return;
  setPass(code);
  await loadPlan();
 };
