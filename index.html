@@ -122,7 +122,7 @@ textarea{font-size:16px}#go{font-size:14px;padding:0 14px}
 <div class="bar">
 <input id="file" type="file" accept="image/*" hidden><button id="pic" class="ico" aria-label="Фото"><svg viewBox="-1 -1 27 27" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3zM12 9.5a4 4 0 100 8 4 4 0 000-8z" transform="translate(2 2)" fill="#000" fill-rule="evenodd"/><path d="M3 7h4l2-3h6l2 3h4v13H3zM12 9.5a4 4 0 100 8 4 4 0 000-8z" fill="currentColor" fill-rule="evenodd"/></svg></button>
 <input id="doc" type="file" accept=".pdf,.txt,.md,.csv,.json,.js,.py,.html,.css,.log,.xml,text/*" hidden><button id="clip" class="ico" aria-label="Файл"><svg viewBox="-1 -1 27 27" aria-hidden="true"><path d="M5 2h9l6 6v14H5zM13 4v5h5zM8 12h9v2H8zM8 16h7v2H8z" transform="translate(2 2)" fill="#000" fill-rule="evenodd"/><path d="M5 2h9l6 6v14H5zM13 4v5h5zM8 12h9v2H8zM8 16h7v2H8z" fill="currentColor" fill-rule="evenodd"/></svg></button>
-<button id="fast" class="ico" aria-label="Быстрые команды">⚡</button>
+<button id="fast" class="ico" aria-label="Быстрые команды"><svg viewBox="-1 -1 27 27" aria-hidden="true" style="width:34px;height:34px;color:#fff"><path d="M14 1L4 14h7l-2 9 11-14h-7z" transform="translate(2 2)" fill="#000"/><path d="M14 1L4 14h7l-2 9 11-14h-7z" fill="currentColor"/></svg></button>
 <textarea id="q" rows="1" placeholder="Пиши сюда" aria-label="Сообщение"></textarea>
 <button id="go">Отправить</button>
 </div>
@@ -427,18 +427,22 @@ function light(n){$('#left').textContent=(n>20?'🟢':n>5?'🟡':'🔴')+' Ос�
 $('#fast').onclick=()=>{
  const d=document.createElement('dialog'),list=$('#cmds').value.split('\n').map(s=>s.trim()).filter(Boolean);
  const end=()=>{d.close();d.remove()};
- const btn=(t,f)=>{const b=document.createElement('button');b.textContent=t;b.style.cssText='display:block;width:100%;margin-bottom:6px';b.onclick=f;d.append(b)};
+ const btn=(t,f)=>{const b=document.createElement('button');const ic={'📷':'M3 7h4l2-3h6l2 3h4v13H3z','❓':'M4 3h16v14h-8l-5 5v-5H4z','🃏':'M3 6h12v15H3zM8 2h13v15h-4V6H8z','📝':'M5 2h14v20H5zM8 7v2h8V7zM8 12v2h8v-2z','🔍':'M10 2a8 8 0 105 14l5 6 3-3-6-5A8 8 0 0010 2zm0 4a4 4 0 110 8 4 4 0 010-8z','🍳':'M2 9h14v4a7 7 0 01-14 0zM16 9h7v3h-7z','✂️':'M4 4h16v3H4zM4 10h11v3H4zM4 16h7v3H4z','🎲':'M3 3h18v18H3zM7 7v3h3V7zM14 14v3h3v-3z','🔑':'M8 4a6 6 0 105 9h3v4h3v-4h3v-3H13a6 6 0 00-5-6z','👁':'M1 12q11-14 22 0-11 14-22 0zm11-4a4 4 0 100 8 4 4 0 000-8z'},k=Object.keys(ic).find(e=>t.startsWith(e));
+  b.textContent=k?t.slice(k.length).trim():t;b.style.cssText='display:flex;align-items:center;gap:10px;width:100%;margin-bottom:6px';
+  if(k)b.insertAdjacentHTML('afterbegin','<svg viewBox="-1 -1 27 27" aria-hidden="true" style="width:28px;height:28px;flex:none;color:#fff"><path d="'+ic[k]+'" transform="translate(2 2)" fill="#000" fill-rule="evenodd"/><path d="'+ic[k]+'" fill="currentColor" fill-rule="evenodd"/></svg>');b.onclick=f;d.append(b)};
  const study=t=>{q.value=t;end();q.focus()};
  btn('📷 Разобрать задачу по фото',()=>{study('Разбери задачу на фото по шагам и объясни каждый.');$('#pic').click()});
  btn('❓ Квиз по теме',()=>study('Проведи квиз: задавай по одному вопросу, жди мой ответ, в конце посчитай баллы. Тема: '));
  btn('🃏 Карточки из конспекта',()=>study('Сделай карточки «вопрос — ответ» по конспекту:\n'));
+ btn('📝 Научи меня: объясняю я',()=>study('Я буду объяснять тему, а ты играй ученика: задавай по одному вопросу, ищи пробелы и в конце скажи, что мне повторить. Тема: '));
+ btn('🃏 Лаборатория: доска, дуэль, квест',()=>location.href='/lab');
  btn('📝 Подготовка к контрольной',()=>study('Подготовь меня к контрольной: краткая теория, частые ошибки, 5 задач. Тема: '));
  btn('🔍 Камера: что это и перевод',()=>location.href='/lens');
  btn('🍳 Рецепт из того, что есть',()=>study('Предложи 3 простых блюда из этих продуктов: '));
  btn('✂️ Пересказать текст коротко',()=>study('Перескажи коротко:\n'));
  btn('🎲 Выбрать за меня',()=>{end();const a=['Да','Нет'];add('a','🎲 '+a[Math.random()*2|0])});
  btn('🔑 Придумать пароль',()=>{end();const abc='abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!@#%';add('a','Пароль: '+[...crypto.getRandomValues(new Uint32Array(14))].map(n=>abc[n%abc.length]).join(''));main.classList.add('chat')});
- btn('👁 Камера: глаза и губы',()=>location.href='/camera');
+ btn('👁 Камера: взгляд',()=>location.href='/camera');
  list.forEach(c=>btn(c,()=>{q.value=c+' ';end();q.focus()}));
  btn('＋ Новая команда',async()=>{end();const c=await ask('Текст команды, например: Объясни простыми словами:');if(c){$('#cmds').value=[...list,c].join('\n');$('#set').onchange()}});
  btn('Закрыть',end);d.oncancel=()=>d.remove();document.body.append(d);d.showModal();

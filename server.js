@@ -315,6 +315,7 @@ http.createServer((req, res) => {
     '/download': ['download.html', 'text/html; charset=utf-8'],
     '/camera': ['camera.html', 'text/html; charset=utf-8'],
     '/lens': ['lens.html', 'text/html; charset=utf-8'],
+    '/lab': ['lab.html', 'text/html; charset=utf-8'],
     '/shum.apk': ['shum.apk', 'application/vnd.android.package-archive'],
     '/shum.bat': ['shum.bat', 'application/octet-stream']
   };

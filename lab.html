@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Шум: лаборатория</title>
+<style>
+body{margin:0 auto;max-width:560px;padding:16px;background:#000;color:#f7f5ff;font:16px/1.5 system-ui,sans-serif}
+button,input{font:inherit;border:0;border-radius:18px;padding:11px 16px;margin:4px 2px;background:#17141f;color:#f7f5ff}
+.go{background:#ff3d8b;color:#000;font-weight:600}
+input,.wide{width:100%;box-sizing:border-box}
+video{width:100%;max-height:40vh;border-radius:18px}
+.step{border:2px solid #4b5bff;border-radius:16px;padding:10px;text-align:center}
+.on{background:#4b5bff}
+.arrow{text-align:center;font-size:24px}
+a{color:#fff;font-size:22px;text-decoration:none}
+</style>
+</head>
+<body>
+<a href="/">← В чат</a>
+<h2>Лаборатория</h2>
+<input id="topic" placeholder="Тема, например: фотосинтез" maxlength="100">
+<button class="go" id="board">Доска</button><button class="go" id="quiz">Квиз и дуэль</button><button id="fix">Мои ошибки</button><button id="quest">Квест с камерой</button><button id="eyes">Карточки взглядом</button>
+<p id="st" aria-live="polite"></p>
+<video id="v" autoplay playsinline muted hidden></video>
+<div id="out"></div>
+<script type="module">
+const $=s=>document.querySelector(s),out=$('#out'),st=$('#st'),v=$('#v');
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch(e){return d}};
+const store=(k,x)=>{try{localStorage.setItem(k,JSON.stringify(x))}catch(e){}};
+let cards=[],session=0;
+function el(tag,text,cls,click){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;if(click)e.onclick=click;out.append(e);return e}
+function reset(msg=''){session++;out.textContent='';st.textContent=msg;speechSynthesis?.cancel();v.srcObject?.getTracks().forEach(t=>t.stop());v.srcObject=null;v.hidden=true}
+async function ai(content,img){
+ let pass='';try{pass=localStorage.getItem('shum-pass')||''}catch(e){}
+ const r=await fetch('/api/chat',{method:'POST',body:JSON.stringify({pass,messages:[{role:'user',content,img}]})});
+ if(!r.ok)throw new Error((await r.json()).error);
+ return(await r.text()).replace(/<think>[\s\S]*?(<\/think>|$)/g,'').trim();
+}
+const json=t=>JSON.parse(t.match(/\[[\s\S]*\]/)[0]);
+async function safe(job){try{await job()}catch(e){st.textContent=e instanceof SyntaxError||e instanceof TypeError?'Не получилось, нажми ещё раз.':e.message}}
+const topic=()=>$('#topic').value.trim()||(st.textContent='Напиши тему',null);
+
+$('#board').onclick=()=>safe(async()=>{
+ const t=topic();if(!t)return;reset('Рисую…');const me=session;
+ const steps=json(await ai('Объясни тему «'+t+'» как у доски. Верни только JSON-массив из 3-6 объектов {"title":"до 5 слов","say":"1-2 предложения"}.'));
+ if(me!==session)return;st.textContent='';
+ const boxes=steps.map((s,i)=>{if(i)el('div','↓','arrow');return el('div',s.title,'step')}),text=el('p','');
+ let i=0;const next=()=>{if(me!==session||i>=steps.length)return;boxes.forEach((b,n)=>b.classList.toggle('on',n===i));text.textContent=steps[i].say;
+  const u=new SpeechSynthesisUtterance(steps[i].say);u.lang='ru-RU';i++;speechSynthesis.speak(u)};
+ el('button','▶ Следующий шаг','go wide',next);next();
+});
+
+async function makeQuiz(about){
+ const q=json(await ai(about+' Верни только JSON-массив из 5 объектов {"q":"вопрос","o":["4 варианта"],"a":номер верного от 0}.'));
+ return q.filter(x=>x.q&&Array.isArray(x.o)&&x.o[x.a]!==undefined);
+}
+function play(list,rival){
+ reset();cards=list;let i=0,score=0;
+ const show=()=>{out.textContent='';
+  if(i>=list.length){
+   el('h3','Твой счёт: '+score+' из '+list.length);
+   if(rival!==undefined)el('p','Счёт друга: '+rival+'. '+(score>rival?'Ты победил!':score<rival?'Друг впереди.':'Ничья.'));
+   el('button','Вызвать друга на дуэль','go wide',async()=>{
+    const link=location.origin+'/lab#d='+encodeURIComponent(JSON.stringify({list,score}));
+    try{navigator.share?await navigator.share({url:link}):(await navigator.clipboard.writeText(link),st.textContent='Ссылка скопирована')}catch(e){}});
+   return}
+  const c=list[i];el('h3',c.q);
+  c.o.forEach((o,n)=>el('button',o,'wide',()=>{
+   const miss=load('shum-miss',[]).filter(m=>m.q!==c.q);
+   if(n===c.a)score++;else miss.push({q:c.q,a:c.o[c.a],time:Date.now()});
+   store('shum-miss',miss.slice(-30));st.textContent=n===c.a?'Верно!':'Неверно. Правильно: '+c.o[c.a];i++;show();
+  }));
+ };show();
+}
+$('#quiz').onclick=()=>safe(async()=>{const t=topic();if(!t)return;reset('Готовлю вопросы…');play(await makeQuiz('Составь квиз по теме «'+t+'».'))});
+$('#fix').onclick=()=>{
+ reset();const miss=load('shum-miss',[]);
+ if(!miss.length){st.textContent='Ошибок пока нет. Пройди квиз.';return}
+ const due=miss.filter(m=>Date.now()-m.time>2*86400000);
+ el('p','Ошибок: '+miss.length+'. Пора повторить: '+due.length);
+ miss.forEach(m=>el('p','• '+m.q+' → '+m.a));
+ el('button','Похожие задания','go wide',()=>safe(async()=>{st.textContent='Готовлю…';play(await makeQuiz('Составь похожие задания на эти ошибки: '+(due.length?due:miss).slice(-8).map(m=>m.q).join('; ')+'.'))}));
+};
+
+async function camera(facing){v.hidden=false;v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:facing}}});await v.play()}
+$('#quest').onclick=()=>safe(async()=>{
+ reset();await camera('environment');
+ const letter='КСТМПБЛ'[Math.random()*7|0];st.textContent='Найди предмет на букву «'+letter+'» и наведи камеру.';
+ const b=el('button','Проверить','go wide',()=>safe(async()=>{
+  const c=document.createElement('canvas'),k=768/Math.max(v.videoWidth,v.videoHeight);c.width=v.videoWidth*k;c.height=v.videoHeight*k;c.getContext('2d').drawImage(v,0,0,c.width,c.height);
+  b.disabled=true;st.textContent='Смотрю…';
+  try{st.textContent=await ai('Игра: нужен предмет на букву «'+letter+'». Что в центре кадра? Ответь: «Засчитано: название» или «Не то: название».',c.toDataURL('image/jpeg',.8))}finally{b.disabled=false}
+ }));
+});
+$('#eyes').onclick=()=>safe(async()=>{
+ if(!cards.length){const t=topic();if(!t)return;reset('Готовлю карточки…');cards=await makeQuiz('Составь вопросы по теме «'+t+'».')}
+ reset('Загружаю камеру…');const me=session;await camera('user');
+ const BASE='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+ const {FaceLandmarker,FilesetResolver}=await import(BASE+'/vision_bundle.mjs');
+ const face=await FaceLandmarker.createFromOptions(await FilesetResolver.forVisionTasks(BASE+'/wasm'),{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task'},runningMode:'VIDEO',outputFaceBlendshapes:true});
+ let i=0,since=0,last='',locked=false;const q=el('h3',cards[0].q),a=el('p','');
+ st.textContent='Смотри влево — ответ, вправо — следующая. Держи взгляд полсекунды.';
+ (function loop(now){
+  if(me!==session)return;requestAnimationFrame(loop);if(v.readyState<2)return;
+  const cats=face.detectForVideo(v,performance.now()).faceBlendshapes?.[0]?.categories;if(!cats)return;
+  const b=Object.fromEntries(cats.map(c=>[c.categoryName,c.score]));
+  const h=(b.eyeLookOutLeft+b.eyeLookInRight-b.eyeLookInLeft-b.eyeLookOutRight)/2,dir=h>.35?'l':h<-.35?'r':'';
+  if(dir!==last){last=dir;since=now;if(!dir)locked=false}
+  if(dir&&!locked&&now-since>500){locked=true;
+   if(dir==='l')a.textContent=cards[i].o[cards[i].a];else{i=(i+1)%cards.length;q.textContent=cards[i].q;a.textContent=''}}
+ })(performance.now());
+});
+if(location.hash.startsWith('#d='))safe(async()=>{const d=JSON.parse(decodeURIComponent(location.hash.slice(3)));play(d.list,Number(d.score));st.textContent='Друг вызывает тебя на дуэль!'});
+</script>
+</body>
+</html>
