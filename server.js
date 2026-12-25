@@ -24,18 +24,18 @@ self.addEventListener('fetch', e => {
 const MODELS = { fast: 'openai/gpt-oss-20b', smart: 'openai/gpt-oss-120b', qwen: 'qwen/qwen3.8-27b', think: 'openai/gpt-oss-120b' };
 const OR_KEY = process.env.OPENROUTER_API_KEY;
 const PLANS = {
-  free: { limit: 100, hours: 4, history: 11, models: ['fast', 'smart', 'qwen'] },
+  free: { limit: 100, hours: 4, history: 11, models: ['fast'] },
   plus: { limit: 300, hours: 4, history: 15, models: ['smart', 'fast', 'qwen'] },
   pro: { limit: 1500, hours: 4, history: 21, models: ['smart', 'think', 'fast', 'qwen'] }
 };
 // Модели других компаний: появляются в списке, только если задан ключ
 const EXTERNAL = [
-  { id: 'gemini', name: 'TITAN-0.7', model: 'gemini-flash-latest', key: 'GEMINI_API_KEY', url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', plans: ['free', 'plus', 'pro'] },
+  { id: 'gemini', name: 'TITAN-0.7', model: 'gemini-flash-latest', key: 'GEMINI_API_KEY', url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', plans: ['plus', 'pro'] },
   { id: 'mistral', name: 'DOC-7.8', model: 'mistral-small-latest', key: 'MISTRAL_API_KEY', url: 'https://api.mistral.ai/v1/chat/completions', plans: ['free', 'plus', 'pro'] },
   { id: 'deepseek', name: 'ASTRAL-2.0', model: 'deepseek-flash', key: 'DEEPSEEK_API_KEY', url: 'https://api.deepseek.com/chat/completions', plans: ['pro'] }
 ];
-EXTERNAL.push({ id: 'glm', name: 'ORION-4.7', model: 'glm-4.7-flash', key: 'ZAI_API_KEY', url: 'https://api.z.ai/api/paas/v4/chat/completions', plans: ['free', 'plus', 'pro'] });
-EXTERNAL.push({ id: 'atom', name: 'ATOM-3.0', model: process.env.NVIDIA_MODEL, key: 'NVIDIA_API_KEY', url: 'https://integrate.api.nvidia.com/v1/chat/completions', plans: ['free', 'plus', 'pro'] });
+EXTERNAL.push({ id: 'glm', name: 'ORION-4.7', model: 'glm-4.7-flash', key: 'ZAI_API_KEY', url: 'https://api.z.ai/api/paas/v4/chat/completions', plans: ['plus', 'pro'] });
+EXTERNAL.push({ id: 'atom', name: 'ATOM-3.0', model: process.env.NVIDIA_MODEL, key: 'NVIDIA_API_KEY', url: 'https://integrate.api.nvidia.com/v1/chat/completions', plans: ['plus', 'pro'] });
 
 // Названия моделей у NVIDIA меняются, поэтому берём подходящую из их списка
 let nemotronId = '';
@@ -49,10 +49,10 @@ async function nemotron() {
 }
 
 if (process.env.CF_ACCOUNT_ID) EXTERNAL.push({ id: 'llama', name: 'LEO-3.3', model: '@cf/meta/llama-3.3-70b-instruct-fp8-fast', key: 'CF_API_TOKEN', url: 'https://api.cloudflare.com/client/v4/accounts/' + process.env.CF_ACCOUNT_ID + '/ai/v1/chat/completions', plans: ['free', 'plus', 'pro'] });
-if (process.env.CF_ACCOUNT_ID) EXTERNAL.push({ id: 'gemma', name: 'NOVA-4.0', model: '@cf/google/gemma-4-26b-a4b-it', key: 'CF_API_TOKEN', url: 'https://api.cloudflare.com/client/v4/accounts/' + process.env.CF_ACCOUNT_ID + '/ai/v1/chat/completions', plans: ['free', 'plus', 'pro'] });
+if (process.env.CF_ACCOUNT_ID) EXTERNAL.push({ id: 'gemma', name: 'NOVA-4.0', model: '@cf/google/gemma-4-26b-a4b-it', key: 'CF_API_TOKEN', url: 'https://api.cloudflare.com/client/v4/accounts/' + process.env.CF_ACCOUNT_ID + '/ai/v1/chat/completions', plans: ['plus', 'pro'] });
 // Бесплатный DeepSeek через OrcaRouter заменяет платный, если задан его ключ
 if (process.env.ORCAROUTER_API_KEY) Object.assign(EXTERNAL.find(m => m.id === 'deepseek'), { model: 'deepseek/deepseek-v4.1-flash-1214-free', key: 'ORCAROUTER_API_KEY', url: 'https://api.orcarouter.ai/v1/chat/completions' });
-if (process.env.CF_ACCOUNT_ID) EXTERNAL.push({ id: 'scout', name: 'LEO-4.0', model: '@cf/meta/llama-4-scout-17b-16e-instruct', key: 'CF_API_TOKEN', url: 'https://api.cloudflare.com/client/v4/accounts/' + process.env.CF_ACCOUNT_ID + '/ai/v1/chat/completions', plans: ['free', 'plus', 'pro'] });
+if (process.env.CF_ACCOUNT_ID) EXTERNAL.push({ id: 'scout', name: 'LEO-4.0', model: '@cf/meta/llama-4-scout-17b-16e-instruct', key: 'CF_API_TOKEN', url: 'https://api.cloudflare.com/client/v4/accounts/' + process.env.CF_ACCOUNT_ID + '/ai/v1/chat/completions', plans: ['plus', 'pro'] });
 const external = plan => EXTERNAL.filter(m => process.env[m.key] && m.plans.includes(plan));
 const NAMES = { fast: 'SHUM-1.5', smart: 'SHUM-3.0', think: 'SHUM-4.0', qwen: 'PYTH-1.5' };
 const used = new Map(); // счётчики сбрасываются по истечении окна тарифа и при перезапуске сервера
