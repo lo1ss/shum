@@ -10,6 +10,17 @@ const MANIFEST = JSON.stringify({
   background_color: '#000000', theme_color: '#000000',
   icons: [{ src: '/icon.png', sizes: '192x192', type: 'image/png' }, { src: '/icon-512.png', sizes: '512x512', type: 'image/png' }]
 });
+// Service worker: сначала сеть, без сети отдаём сохранённую страницу
+const SW = `self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open('shum-1').then(c => c.addAll(['/', '/icon.png']))); });
+self.addEventListener('activate', e => e.waitUntil(clients.claim()));
+self.addEventListener('fetch', e => {
+  const path = new URL(e.request.url).pathname;
+  if (e.request.method !== 'GET' || !['/', '/icon.png', '/icon-512.png', '/manifest.json'].includes(path)) return;
+  e.respondWith(fetch(e.request).then(r => {
+    if (r.ok) { const copy = r.clone(); caches.open('shum-1').then(c => c.put(path, copy)); }
+    return r;
+  }).catch(() => caches.match(path)));
+});`;
 const MODELS = { fast: 'openai/gpt-oss-20b', smart: 'openai/gpt-oss-120b', qwen: 'qwen/qwen3.8-27b', think: 'openai/gpt-oss-120b' };
 const OR_KEY = process.env.OPENROUTER_API_KEY;
 const PLANS = {
@@ -235,6 +246,10 @@ http.createServer((req, res) => {
   if (req.method === 'GET' && ICONS[req.url]) {
     res.writeHead(200, { 'Content-Type': 'image/png' });
     return res.end(ICONS[req.url]);
+  }
+  if (req.method === 'GET' && req.url === '/sw.js') {
+    res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache' });
+    return res.end(SW);
   }
   if (req.method === 'GET' && req.url === '/manifest.json') {
     res.writeHead(200, { 'Content-Type': 'application/manifest+json; charset=utf-8' });

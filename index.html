@@ -88,7 +88,7 @@ nav svg{width:26px;height:26px}
 textarea{font-size:16px}#go{font-size:14px;padding:0 14px}
 #blob{width:160px;height:160px;flex:none}.chat #blob{width:64px;height:64px}
 .m{max-width:92%}#tips button{font-size:13px;padding:8px 12px}
-}
+}.tbl{overflow-x:auto;margin:8px 0}.tbl table{border-collapse:collapse}.tbl th,.tbl td{border:1px solid #8886;padding:5px 9px;text-align:left;white-space:normal}
 </style>
 </head>
 <body>
@@ -119,7 +119,7 @@ textarea{font-size:16px}#go{font-size:14px;padding:0 14px}
 <button id="web" aria-pressed="false">Поиск в интернете: выкл</button>
 <div class="bar">
 <input id="file" type="file" accept="image/*" hidden><button id="pic" class="ico" aria-label="Фото"><svg viewBox="-1 -1 27 27" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3zM12 9.5a4 4 0 100 8 4 4 0 000-8z" transform="translate(2 2)" fill="#000" fill-rule="evenodd"/><path d="M3 7h4l2-3h6l2 3h4v13H3zM12 9.5a4 4 0 100 8 4 4 0 000-8z" fill="currentColor" fill-rule="evenodd"/></svg></button>
-<input id="doc" type="file" accept=".txt,.md,.csv,.json,.js,.py,.html,.css,.log,.xml,text/*" hidden><button id="clip" class="ico" aria-label="Файл"><svg viewBox="-1 -1 27 27" aria-hidden="true"><path d="M5 2h9l6 6v14H5zM13 4v5h5zM8 12h9v2H8zM8 16h7v2H8z" transform="translate(2 2)" fill="#000" fill-rule="evenodd"/><path d="M5 2h9l6 6v14H5zM13 4v5h5zM8 12h9v2H8zM8 16h7v2H8z" fill="currentColor" fill-rule="evenodd"/></svg></button>
+<input id="doc" type="file" accept=".pdf,.txt,.md,.csv,.json,.js,.py,.html,.css,.log,.xml,text/*" hidden><button id="clip" class="ico" aria-label="Файл"><svg viewBox="-1 -1 27 27" aria-hidden="true"><path d="M5 2h9l6 6v14H5zM13 4v5h5zM8 12h9v2H8zM8 16h7v2H8z" transform="translate(2 2)" fill="#000" fill-rule="evenodd"/><path d="M5 2h9l6 6v14H5zM13 4v5h5zM8 12h9v2H8zM8 16h7v2H8z" fill="currentColor" fill-rule="evenodd"/></svg></button>
 <textarea id="q" rows="1" placeholder="Пиши сюда" aria-label="Сообщение"></textarea>
 <button id="go">Отправить</button>
 </div>
@@ -151,9 +151,24 @@ function setImg(v){img=v;$('#pic').toggleAttribute('data-on',!!v)}
 $('#pic').onclick=()=>{if(img)setImg(null);else $('#file').click()};
 function setFile(v){file=v;$('#clip').toggleAttribute('data-on',!!v);q.placeholder=v?v.name:'Пиши сюда'}
 $('#clip').onclick=()=>{if(file)setFile(null);else $('#doc').click()};
+async function pdfText(f){
+ if(f.size>1e7)return '';
+ const base='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/';
+ const lib=await import(base+'pdf.min.mjs');lib.GlobalWorkerOptions.workerSrc=base+'pdf.worker.min.mjs';
+ const doc=await lib.getDocument({data:await f.arrayBuffer()}).promise;let out='';
+ for(let n=1;n<=doc.numPages&&out.length<=8000;n++){
+  const c=await(await doc.getPage(n)).getTextContent();
+  out+=c.items.map(i=>(i.str||'')+(i.hasEOL?'\n':'')).join('')+'\n';
+ }
+ return out.trim();
+}
 $('#doc').onchange=async e=>{
  const f=e.target.files[0];e.target.value='';if(!f)return;
- const t=f.size<2e6?await f.text():'';
+ let t='';
+ if(/\.pdf$/i.test(f.name)){
+  try{t=await pdfText(f)}catch(err){add('a','Не получилось прочитать PDF.');return}
+  if(!t){add('a','В этом PDF нет текста (возможно, это скан) или он больше 10 МБ.');return}
+ }else t=f.size<2e6?await f.text():'';
  if(!t||t.includes('\u0000')){add('a','Могу прочитать только текстовые файлы до 2 МБ.');return}
  if(/\.txt$/i.test(f.name)){
   const b=document.createElement('button');b.className='copy';b.textContent='Скачать '+f.name+' как HTML';
@@ -173,7 +188,24 @@ $('#file').onchange=async e=>{
  }catch(err){add('a','Не получилось открыть это фото. Попробуй JPG или PNG.')}
 };
 function warn(n){return n?'⚠ Лимит скоро кончится. Осталось сообщений: '+n+'.':'⚠ Это было последнее сообщение. Лимит обновится позже.'}
+function tables(el,text){
+ const cells=l=>l.trim().replace(/^\||\|$/g,'').split('|').map(c=>c.trim().replace(/\*\*/g,''));
+ const sep=l=>/^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/.test(l||'')&&l.includes('|');
+ const lines=text.split('\n');const parts=[];let buf=[],found=false,code=false;
+ for(let i=0;i<lines.length;i++){
+  if(lines[i].trim().startsWith('```'))code=!code;
+  if(code||!lines[i].includes('|')||!sep(lines[i+1])){buf.push(lines[i]);continue}
+  found=true;parts.push(buf.join('\n').trim());buf=[];
+  const t=document.createElement('table'),row=(l,tag)=>{const r=t.insertRow();cells(l).forEach(c=>{const d=document.createElement(tag);d.textContent=c;r.append(d)})};
+  row(lines[i],'th');
+  for(i+=2;i<lines.length&&lines[i].includes('|');i++)row(lines[i],'td');
+  i--;const w=document.createElement('div');w.className='tbl';w.append(t);parts.push(w);
+ }
+ if(!found)return;
+ parts.push(buf.join('\n').trim());el.textContent='';el.append(...parts.filter(Boolean));
+}
 function copyBtn(el,text){
+ tables(el,text);
  const b=document.createElement('button');b.className='copy';b.textContent='Копировать';
  b.onclick=async()=>{try{await navigator.clipboard.writeText(text);b.textContent='Скопировано'}catch(e){b.textContent='Не вышло'}setTimeout(()=>b.textContent='Копировать',1500)};
  el.after(b);translateBtn(b,text);
@@ -514,6 +546,7 @@ function draw(){
  if(!still)requestAnimationFrame(draw)
 }
 draw();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
 </script>
 </body>
 </html>
