@@ -278,30 +278,47 @@ async function onUpdate(u) {
   if (q) return tg('answerPreCheckoutQuery', { pre_checkout_query_id: q.id, ok: !!DB || q.invoice_payload === 'donate', error_message: 'Покупка временно недоступна.' });
   const m = u.message;
   if (!m) return;
-  const keyboard = [['/plus', '/pro', '/extra'], ['/donate', '/prices', '/mycodes'], ['/site', '/help', '/paysupport']];
-  const say = text => tg('sendMessage', { chat_id: m.chat.id, text, reply_markup: { keyboard, resize_keyboard: true } });
+  const keyboard = [['Купить Plus', 'Купить Pro', 'Купить Extra'], ['Поддержать', 'Цены', 'Мои коды'], ['Открыть Шум', 'Меню', 'Помощь с оплатой']];
+  const BUTTONS = { 'Купить Plus': '/plus', 'Купить Pro': '/pro', 'Купить Extra': '/extra', 'Поддержать': '/donate', 'Цены': '/prices', 'Мои коды': '/mycodes', 'Открыть Шум': '/site', 'Меню': '/help', 'Помощь с оплатой': '/paysupport' };
+  // Сообщение с картинкой; если картинку отправить не вышло, уходит просто текст
+  const say = async (text, picture) => {
+    const markup = { keyboard, resize_keyboard: true };
+    if (picture) try {
+      const form = new FormData();
+      form.append('chat_id', String(m.chat.id));
+      form.append('caption', text.slice(0, 1000));
+      form.append('reply_markup', JSON.stringify(markup));
+      form.append('photo', new Blob([fs.readFileSync(path.join(__dirname, 'bot-' + picture + '.png'))]), picture + '.png');
+      const r = await fetch('https://api.telegram.org/bot' + BOT + '/sendPhoto', { method: 'POST', body: form });
+      if (r.ok) return;
+    } catch (e) { console.error('Бот:', e.message); }
+    return tg('sendMessage', { chat_id: m.chat.id, text, reply_markup: markup });
+  };
   const invoice = (payload, title, amount) => tg('sendInvoice', { chat_id: m.chat.id, title, description: payload === 'donate' ? 'Поддержка проекта' : 'Код тарифа для приложения Шум', payload, currency: 'XTR', prices: [{ label: title, amount }] });
   const paid = m.successful_payment;
   if (paid) {
     console.log('ОПЛАТА', m.from.id, paid.invoice_payload, paid.total_amount, paid.telegram_payment_charge_id);
     const plan = paid.invoice_payload;
-    if (plan === 'donate') return say('Спасибо за поддержку Шума! ' + paid.total_amount + ' ⭐');
+    if (plan === 'donate') return say('Спасибо за поддержку Шума! ' + paid.total_amount + ' ⭐', 'donate');
     const code = plan.toUpperCase() + '-' + crypto.randomBytes(8).toString('hex').toUpperCase();
     await db('SET', 'code:' + sha(code), plan);
     await db('RPUSH', 'codes:' + m.from.id, code);
-    return say('Спасибо! Твой код: ' + code + '\nВ Шуме нажми на кнопку тарифа сверху и вставь его.');
+    return say('Спасибо! Твой код: ' + code + '\nВ Шуме нажми на кнопку тарифа сверху и вставь его.', 'codes');
   }
-  const [word, ...rest] = String(m.text || '').trim().split(/\s+/);
+  const input = String(m.text || '').trim();
+  let [word = '', ...rest] = (BUTTONS[input] || input).split(/\s+/);
+  // Любой обычный текст считаем вопросом к ИИ
+  if (word && !word.startsWith('/') && !/^\d+$/.test(input)) { rest = [word, ...rest]; word = '/ask'; }
   const cmd = word.split('@')[0], arg = rest.join(' ');
   if (['/plus', '/pro', '/extra'].includes(cmd)) return invoice(cmd.slice(1), 'Шум ' + cmd[1].toUpperCase() + cmd.slice(2), PRICES[cmd.slice(1)]);
   // Сумма доната: /donate 100 или просто число
   const sum = /^\d+$/.test(cmd) ? Number(cmd) : cmd === '/donate' ? Number(arg) : 0;
   if (sum >= 1 && sum <= 10000 && Number.isInteger(sum)) return invoice('donate', 'Донат Шуму', sum);
   if (cmd === '/donate') return say('Напиши, сколько звёзд отправить: от 1 до 10000. Например: 50');
-  if (cmd === '/prices') return say('Plus: ' + PRICES.plus + ' ⭐\nPro: ' + PRICES.pro + ' ⭐\nExtra: ' + PRICES.extra + ' ⭐, все модели и отслеживание взгляда');
+  if (cmd === '/prices') return say('Plus: ' + PRICES.plus + ' ⭐\nPro: ' + PRICES.pro + ' ⭐\nExtra: ' + PRICES.extra + ' ⭐, все модели, взгляд и ролики', 'plans');
   if (cmd === '/mycodes') {
     const list = DB && m.chat.type === 'private' ? await db('LRANGE', 'codes:' + m.from.id, 0, -1) : [];
-    return say(list.length ? 'Твои коды:\n' + list.join('\n') : 'Кодов пока нет.');
+    return say(list.length ? 'Твои коды:\n' + list.join('\n') : 'Кодов пока нет.', 'codes');
   }
   if (cmd === '/site') return say(process.env.RENDER_EXTERNAL_URL || 'Адрес сайта пока не задан.');
   if (cmd === '/paysupport' || cmd === '/terms') return say('Код выдаётся сразу после оплаты. Вопросы и возврат: ' + (process.env.SUPPORT_CONTACT || 'автору Шума'));
@@ -312,7 +329,7 @@ async function onUpdate(u) {
     const r = await fetch('https://api.groq.com/openai/v1/chat/completions', { method: 'POST', headers: { Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ model: MODELS.fast, reasoning_effort: 'low', messages: [{ role: 'user', content: arg.slice(0, 1000) }] }) });
     return say(r.ok ? String((await r.json()).choices[0].message.content).slice(0, 4000) : 'Не получилось, попробуй позже.');
   }
-  return say('Команды:\n/ask вопрос — спросить ИИ\n/plus, /pro, /extra — купить тариф\n/donate 50 — поддержать любой суммой\n/prices — цены\n/mycodes — мои коды\n/site — открыть Шум\n/paysupport — помощь с оплатой');
+  return say('Выбери кнопку внизу или просто напиши вопрос, и я отвечу.\nЧтобы поддержать проект, отправь число звёзд, например 50.', 'menu');
 }
 async function runBot() {
   let offset = 0;
