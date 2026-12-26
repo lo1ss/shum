@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Шум Учёба: квизы, карточки, рейтинг</title>
+<style>
+body{margin:0 auto;max-width:620px;padding:20px;background:#000;color:#f7f5ff;font:17px/1.5 system-ui,sans-serif}
+h1{font-size:38px;margin:14px 0}
+button,input{font:inherit;border:0;border-radius:18px;padding:12px 16px;margin:4px 2px;background:#17141f;color:#f7f5ff}
+.go{background:#ff3d8b;color:#000;font-weight:700}
+.wide,input{width:100%;box-sizing:border-box}
+.card{min-height:120px;border:2px solid #4b5bff}
+a{color:#fff}
+li{padding:4px 0}
+</style>
+</head>
+<body>
+<a href="/">← В чат</a>
+<h1>Шум Учёба</h1>
+<p id="subs"></p>
+<input id="topic" placeholder="Тема: дроби, клетка, Пётр I…" maxlength="100">
+<input id="nick" placeholder="Ник для рейтинга" maxlength="20">
+<button class="go" id="quiz">Квиз</button><button class="go" id="cards">Карточки</button><button id="top">Рейтинг</button>
+<p id="st" aria-live="polite"></p>
+<div id="out"></div>
+<script>
+const $=s=>document.querySelector(s),out=$('#out'),st=$('#st');
+let subject='Математика';
+function el(tag,text,cls,click){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;if(click)e.onclick=click;out.append(e);return e}
+['Математика','Русский язык','История','Биология','Физика','Английский'].forEach((s,i)=>{const b=document.createElement('button');b.textContent=s;if(!i)b.className='go';b.onclick=()=>{subject=s;[...$('#subs').children].forEach(x=>x.className=x===b?'go':'')};$('#subs').append(b)});
+try{$('#nick').value=localStorage.getItem('shum-nick')||''}catch(e){}
+$('#nick').onchange=()=>{try{localStorage.setItem('shum-nick',$('#nick').value)}catch(e){}};
+const api=body=>fetch('/api/chat',{method:'POST',body:JSON.stringify(body)}).then(async r=>{if(!r.ok)throw new Error((await r.json()).error);return r});
+async function make(){
+ let pass='';try{pass=localStorage.getItem('shum-pass')||''}catch(e){}
+ const content=subject+', тема «'+($('#topic').value.trim()||'любая')+'». Составь 5 вопросов. Верни только JSON-массив объектов {"q":"вопрос","o":["4 варианта"],"a":номер верного от 0}.';
+ const text=(await(await api({pass,messages:[{role:'user',content}]})).text()).replace(/<think>[\s\S]*?(<\/think>|$)/g,'');
+ return JSON.parse(text.match(/\[[\s\S]*\]/)[0]).filter(c=>c.q&&Array.isArray(c.o)&&c.o[c.a]!==undefined);
+}
+async function run(show){
+ out.textContent='';st.textContent='Готовлю…';$('#quiz').disabled=$('#cards').disabled=true;
+ try{const list=await make();st.textContent='';show(list,0,0)}catch(e){st.textContent=e instanceof SyntaxError||e instanceof TypeError?'Не получилось, нажми ещё раз.':e.message}
+ $('#quiz').disabled=$('#cards').disabled=false;
+}
+function quiz(list,i,score){
+ out.textContent='';
+ if(i>=list.length){el('h2','Счёт: '+score+' из '+list.length);send(score);return}
+ el('h2',list[i].q);
+ list[i].o.forEach((o,n)=>el('button',o,'wide',()=>{const ok=n===list[i].a;st.textContent=ok?'Верно!':'Правильно: '+list[i].o[list[i].a];quiz(list,i+1,score+ok)}));
+}
+function cards(list,i){
+ out.textContent='';if(!list.length)return;
+ const c=list[i%list.length];let back=false;
+ const b=el('button',c.q,'wide card',()=>{back=!back;b.textContent=back?c.o[c.a]:c.q});
+ el('p','Нажми на карточку, чтобы перевернуть.');el('button','Следующая','go',()=>cards(list,i+1));
+}
+async function send(points){
+ const login=$('#nick').value.trim();
+ if(!login){st.textContent='Напиши ник, чтобы попасть в рейтинг.';return}
+ try{await api({mode:'score',login,data:points});st.textContent='Результат в рейтинге.'}catch(e){st.textContent=e.message}
+}
+$('#quiz').onclick=()=>run(quiz);$('#cards').onclick=()=>run(cards);
+$('#top').onclick=async()=>{try{const d=await(await api({mode:'top'})).json();out.textContent='';st.textContent=d.top.length?'':'Пока пусто.';const l=el('ol','');d.top.forEach(([n,p])=>{const li=document.createElement('li');li.textContent=n+': '+p;l.append(li)})}catch(e){st.textContent=e.message}};
+</script>
+</body>
+</html>

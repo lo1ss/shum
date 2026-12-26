@@ -221,6 +221,7 @@ async function promoPlan(pass) {
 let config = { notice: '', off: false, noImages: false, noWeb: false };
 if (DB) db('GET', 'config').then(v => { if (v) Object.assign(config, JSON.parse(v)); }).catch(console.error);
 const jobs = new Map();
+const scores = new Map(); // рейтинг, если базы нет
 setInterval(() => { for (const [k, v] of jobs) if (Date.now() > v.until) jobs.delete(k); }, 60000).unref();
 
 async function adminPanel(res, ip, code, action, newPlan, cfg) {
@@ -361,6 +362,7 @@ http.createServer((req, res) => {
     '/camera': ['camera.html', 'text/html; charset=utf-8'],
     '/lens': ['lens.html', 'text/html; charset=utf-8'],
     '/lab': ['lab.html', 'text/html; charset=utf-8'],
+    '/study': ['study.html', 'text/html; charset=utf-8'],
     '/shum.apk': ['shum.apk', 'application/vnd.android.package-archive'],
     '/shum.bat': ['shum.bat', 'application/octet-stream']
   };
@@ -428,6 +430,23 @@ http.createServer((req, res) => {
       }
       if (config.off && mode !== 'report') return send(res, 503, { error: config.notice || 'Шум на обслуживании, зайди позже.' });
       if (config.noImages && mode === 'image') return send(res, 403, { error: 'Картинки временно отключены.' });
+      if (mode === 'top') {
+        let top;
+        if (DB) { const flat = await db('ZREVRANGE', 'top', 0, 9, 'WITHSCORES'); top = []; for (let i = 0; i < flat.length; i += 2) top.push([flat[i], Number(flat[i + 1])]); }
+        else top = [...scores].sort((a, b) => b[1] - a[1]).slice(0, 10);
+        return send(res, 200, { top });
+      }
+      if (mode === 'score') {
+        const nick = String(login || '').replace(/[^\p{L}\p{N} _-]/gu, '').trim().slice(0, 20);
+        const points = Number(data);
+        if (!nick || !Number.isInteger(points) || points < 0 || points > 5) return send(res, 400, { error: 'Не получилось записать результат.' });
+        const key = 'score' + ip;
+        let t = used.get(key);
+        if (!t || Date.now() >= t.until) used.set(key, t = { count: 0, until: Date.now() + 3600000 });
+        if (++t.count > 20) return send(res, 429, { error: 'Слишком много результатов за час.' });
+        if (DB) await db('ZINCRBY', 'top', points, nick); else scores.set(nick, (scores.get(nick) || 0) + points);
+        return send(res, 200, {});
+      }
       // Память и жалобы не тратят лимит сообщений, но ограничены по частоте
       if (mode === 'remember' || mode === 'report') {
         const key = mode + ip;
