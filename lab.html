@@ -94,6 +94,9 @@ $('#quest').onclick=()=>safe(async()=>{
  }));
 });
 $('#eyes').onclick=()=>safe(async()=>{
+ let pass='';try{pass=localStorage.getItem('shum-pass')||''}catch(e){}
+  const plan=await fetch('/api/chat',{method:'POST',body:JSON.stringify({pass,mode:'plan'})}).then(r=>r.json()).then(d=>d.plan).catch(()=>'');
+ if(plan!=='extra'){reset('Карточки взглядом доступны в тарифе Extra.');return}
  if(!cards.length){const t=topic();if(!t)return;reset('Готовлю карточки…');cards=await makeQuiz('Составь вопросы по теме «'+t+'».')}
  reset('Загружаю камеру…');const me=session;await camera('user');
  const BASE='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';

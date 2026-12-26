@@ -128,7 +128,7 @@ textarea{font-size:16px}#go{font-size:14px;padding:0 14px}
 </div>
 </main>
 <dialog id="admin"><h2>Админ-панель</h2><p id="astat" style="white-space:pre-line;user-select:text"></p>
-<button id="mkplus">Код Plus</button> <button id="mkpro">Код Pro</button>
+<button id="mkplus">Код Plus</button> <button id="mkpro">Код Pro</button> <button id="mkextra">Код Extra</button>
 <p><button id="anote">Объявление</button> <button id="aoff">Техработы</button> <button id="aimg">Картинки</button> <button id="aweb">Поиск</button> <button id="arep">Жалобы</button> <button id="aclr">Очистить жалобы</button> <button id="ares">Сбросить лимиты</button></p> <button id="aclose">Закрыть</button></dialog>
 <dialog id="set"><h2>Настройки</h2>
 <label>Характер <select id="style"><option value="">Обычный</option><option value="teacher">Учитель</option><option value="friend">Друг</option><option value="coder">Программист</option><option value="tutor">Подсказывай, не решай</option></select></label>
@@ -336,6 +336,7 @@ async function send(text,label){
 go.onclick=()=>send();
 // Ролик из трёх ИИ-картинок: кадры рисует сервер, видео собирает сам телефон
 async function makeClip(text,idea){
+ if(window.plan!=='extra'){main.classList.add('chat');add('a','Ролики доступны в тарифе Extra: '+location.host+'/download#plus');return}
  main.classList.add('chat');q.value='';add('u',text);const out=add('a','Готовлю ролик…');
  if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream){out.textContent='Этот браузер не умеет собирать видео. Открой Шум в Chrome или Safari.';return}
  busy=true;go.disabled=true;
@@ -621,12 +622,12 @@ async function loadPlan(){
   const res=await fetch('/api/chat',{method:'POST',body:JSON.stringify({pass,mode:'plan'})});if(!res.ok)return;
   const d=await res.json();
   google_(d.google);
-  $('#plan').textContent=d.plan==='pro'?'★ Pro':d.plan==='plus'?'Plus':'Free';
+  window.plan=d.plan;$('#plan').textContent=d.plan==='extra'?'♛ Extra':d.plan==='pro'?'★ Pro':d.plan==='plus'?'Plus':'Free';
   if(d.notice)add('a','📢 '+d.notice);$('#model').textContent='';d.models.forEach(m=>$('#model').add(new Option(m.name,m.id)));hint();
  }catch(e){}
 }
 $('#plan').onclick=async()=>{
- const code=await ask('Введи код Plus или Pro (или пароль сайта). Купить код: '+location.host+'/download#plus');if(!code)return;
+ const code=await ask('Введи код Plus, Pro или Extra (или пароль сайта). Купить код: '+location.host+'/download#plus');if(!code)return;
  setPass(code);
  await loadPlan();
 };
@@ -699,6 +700,7 @@ async function adm(extra){
 $('#adm').onclick=async()=>{adminCode=await ask('Код админа',{secret:true})||'';if(!adminCode)return;$('#set').close();$('#admin').showModal();adm({})};
 $('#mkplus').onclick=()=>adm({action:'create',newPlan:'plus'});
 $('#mkpro').onclick=()=>adm({action:'create',newPlan:'pro'});
+$('#mkextra').onclick=()=>adm({action:'create',newPlan:'extra'});
 $('#aclose').onclick=()=>$('#admin').close();
 let acfg={};
 const conf=cfg=>adm({action:'config',cfg});

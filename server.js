@@ -27,7 +27,8 @@ const OR_KEY = process.env.OPENROUTER_API_KEY;
 const PLANS = {
   free: { limit: 100, hours: 4, history: 11, models: ['fast'] },
   plus: { limit: 300, hours: 4, history: 15, models: ['smart', 'fast', 'qwen'] },
-  pro: { limit: 1500, hours: 4, history: 21, models: ['smart', 'think', 'fast', 'qwen'] }
+  pro: { limit: 1500, hours: 4, history: 21, models: ['smart', 'think', 'fast', 'qwen'] },
+  extra: { limit: 3000, hours: 4, history: 21, models: ['smart', 'think', 'fast', 'qwen'] }
 };
 // Модели других компаний: появляются в списке, только если задан ключ
 const EXTERNAL = [
@@ -58,6 +59,11 @@ const external = plan => EXTERNAL.filter(m => process.env[m.key] && m.plans.incl
 const NAMES = { fast: 'SHUM-1.5', smart: 'SHUM-3.0', think: 'SHUM-4.0', qwen: 'PYTH-1.5' };
 const used = new Map(); // счётчики сбрасываются по истечении окна тарифа и при перезапуске сервера
 
+// ASTRAL, ORION и NOVA только в Extra, остальные модели Pro доступны и в Extra
+for (const m of EXTERNAL) {
+  if (['deepseek', 'glm', 'gemma'].includes(m.id)) m.plans = ['extra'];
+  else if (m.plans.includes('pro')) m.plans.push('extra');
+}
 // Репозиторий открытый, поэтому здесь не сами промокоды, а их отпечатки (SHA-256)
 const CODES = {
   'a058a7944617e3328c2629b9a42d19f8e112fc9e7d427d831daeb251965b1868': 'plus',
@@ -67,6 +73,7 @@ const CODES = {
 function getPlan(pass) {
   const hash = require('crypto').createHash('sha256').update(String(pass || '').trim()).digest('hex');
   if (CODES[hash]) return CODES[hash];
+  if (process.env.EXTRA_CODE && pass === process.env.EXTRA_CODE) return 'extra';
   if (process.env.PRO_CODE && pass === process.env.PRO_CODE) return 'pro';
   if (process.env.PLUS_CODE && pass === process.env.PLUS_CODE) return 'plus';
   return !PASSWORD || pass === PASSWORD ? 'free' : null;
@@ -205,7 +212,7 @@ const sha = x => crypto.createHash('sha256').update(x).digest('hex');
 
 async function promoPlan(pass) {
   const code = String(pass || '').trim();
-  if (!/^(PLUS|PRO)-/.test(code)) return null;
+  if (!/^(PLUS|PRO|EXTRA)-/.test(code)) return null;
   const key = 'code:' + sha(code);
   return promos.get(key) || (DB ? await db('GET', key) : null);
 }
@@ -227,7 +234,7 @@ async function adminPanel(res, ip, code, action, newPlan, cfg) {
     return send(res, 403, { error: 'Неверный код админа.' });
   }
   if (action === 'create') {
-    const plan = newPlan === 'pro' ? 'pro' : 'plus';
+    const plan = ['pro', 'extra'].includes(newPlan) ? newPlan : 'plus';
     const made = plan.toUpperCase() + '-' + crypto.randomBytes(8).toString('hex').toUpperCase();
     if (DB) await db('SET', 'code:' + sha(made), plan);
     else promos.set('code:' + sha(made), plan);
@@ -257,34 +264,55 @@ async function translate(res, text) {
 // Telegram-бот: донаты и коды Plus/Pro за Telegram Stars. Включается переменной BOT_TOKEN
 const BOT = process.env.BOT_TOKEN;
 let botName = '';
-const PRICES = { plus: Number(process.env.PLUS_STARS) || 10, pro: Number(process.env.PRO_STARS) || 20, donate: 25 };
+const PRICES = { plus: Number(process.env.PLUS_STARS) || 10, pro: Number(process.env.PRO_STARS) || 20, extra: Number(process.env.EXTRA_STARS) || 35 };
 async function tg(method, data) {
   const r = await fetch('https://api.telegram.org/bot' + BOT + '/' + method, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data || {}) });
   const d = await r.json();
   if (!d.ok) throw new Error(d.description);
   return d.result;
 }
+const asked = new Map();
 async function onUpdate(u) {
   const q = u.pre_checkout_query;
   // Без базы код пропадёт после перезапуска, поэтому продажу не принимаем
   if (q) return tg('answerPreCheckoutQuery', { pre_checkout_query_id: q.id, ok: !!DB || q.invoice_payload === 'donate', error_message: 'Покупка временно недоступна.' });
   const m = u.message;
   if (!m) return;
-  const say = text => tg('sendMessage', { chat_id: m.chat.id, text });
+  const keyboard = [['/plus', '/pro', '/extra'], ['/donate', '/prices', '/mycodes'], ['/site', '/help', '/paysupport']];
+  const say = text => tg('sendMessage', { chat_id: m.chat.id, text, reply_markup: { keyboard, resize_keyboard: true } });
+  const invoice = (payload, title, amount) => tg('sendInvoice', { chat_id: m.chat.id, title, description: payload === 'donate' ? 'Поддержка проекта' : 'Код тарифа для приложения Шум', payload, currency: 'XTR', prices: [{ label: title, amount }] });
   const paid = m.successful_payment;
   if (paid) {
     console.log('ОПЛАТА', m.from.id, paid.invoice_payload, paid.total_amount, paid.telegram_payment_charge_id);
     const plan = paid.invoice_payload;
-    if (plan === 'donate') return say('Спасибо за поддержку Шума!');
+    if (plan === 'donate') return say('Спасибо за поддержку Шума! ' + paid.total_amount + ' ⭐');
     const code = plan.toUpperCase() + '-' + crypto.randomBytes(8).toString('hex').toUpperCase();
     await db('SET', 'code:' + sha(code), plan);
+    await db('RPUSH', 'codes:' + m.from.id, code);
     return say('Спасибо! Твой код: ' + code + '\nВ Шуме нажми на кнопку тарифа сверху и вставь его.');
   }
-  const cmd = String(m.text || '').split(/[ @]/)[0];
-  const item = { '/plus': ['plus', 'Шум Plus'], '/pro': ['pro', 'Шум Pro'], '/donate': ['donate', 'Донат Шуму'] }[cmd];
-  if (item) return tg('sendInvoice', { chat_id: m.chat.id, title: item[1], description: item[0] === 'donate' ? 'Поддержка проекта' : 'Код тарифа для приложения Шум', payload: item[0], currency: 'XTR', prices: [{ label: item[1], amount: PRICES[item[0]] }] });
-  if (cmd === '/paysupport') return say('Проблема с оплатой? Напиши сюда: ' + (process.env.SUPPORT_CONTACT || 'автору Шума'));
-  return say('/plus — купить Plus (' + PRICES.plus + ' ⭐)\n/pro — купить Pro (' + PRICES.pro + ' ⭐)\n/donate — поддержать\n/paysupport — помощь с оплатой');
+  const [word, ...rest] = String(m.text || '').trim().split(/\s+/);
+  const cmd = word.split('@')[0], arg = rest.join(' ');
+  if (['/plus', '/pro', '/extra'].includes(cmd)) return invoice(cmd.slice(1), 'Шум ' + cmd[1].toUpperCase() + cmd.slice(2), PRICES[cmd.slice(1)]);
+  // Сумма доната: /donate 100 или просто число
+  const sum = /^\d+$/.test(cmd) ? Number(cmd) : cmd === '/donate' ? Number(arg) : 0;
+  if (sum >= 1 && sum <= 10000 && Number.isInteger(sum)) return invoice('donate', 'Донат Шуму', sum);
+  if (cmd === '/donate') return say('Напиши, сколько звёзд отправить: от 1 до 10000. Например: 50');
+  if (cmd === '/prices') return say('Plus: ' + PRICES.plus + ' ⭐\nPro: ' + PRICES.pro + ' ⭐\nExtra: ' + PRICES.extra + ' ⭐, все модели и отслеживание взгляда');
+  if (cmd === '/mycodes') {
+    const list = DB && m.chat.type === 'private' ? await db('LRANGE', 'codes:' + m.from.id, 0, -1) : [];
+    return say(list.length ? 'Твои коды:\n' + list.join('\n') : 'Кодов пока нет.');
+  }
+  if (cmd === '/site') return say(process.env.RENDER_EXTERNAL_URL || 'Адрес сайта пока не задан.');
+  if (cmd === '/paysupport' || cmd === '/terms') return say('Код выдаётся сразу после оплаты. Вопросы и возврат: ' + (process.env.SUPPORT_CONTACT || 'автору Шума'));
+  if (cmd === '/ask' && arg) {
+    let t = asked.get(m.from.id);
+    if (!t || Date.now() > t.until) asked.set(m.from.id, t = { n: 0, until: Date.now() + 3600000 });
+    if (++t.n > 10) return say('Лимит: 10 вопросов в час. Больше в приложении.');
+    const r = await fetch('https://api.groq.com/openai/v1/chat/completions', { method: 'POST', headers: { Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ model: MODELS.fast, reasoning_effort: 'low', messages: [{ role: 'user', content: arg.slice(0, 1000) }] }) });
+    return say(r.ok ? String((await r.json()).choices[0].message.content).slice(0, 4000) : 'Не получилось, попробуй позже.');
+  }
+  return say('Команды:\n/ask вопрос — спросить ИИ\n/plus, /pro, /extra — купить тариф\n/donate 50 — поддержать любой суммой\n/prices — цены\n/mycodes — мои коды\n/site — открыть Шум\n/paysupport — помощь с оплатой');
 }
 async function runBot() {
   let offset = 0;
@@ -359,7 +387,7 @@ http.createServer((req, res) => {
       const plan = await promoPlan(pass) || getPlan(pass);
       if (!plan) return send(res, 401, { error: 'Неверный пароль.' });
       const rules = PLANS[plan];
-      const others = plan === 'pro' ? await proModels() : [];
+      const others = plan === 'pro' || plan === 'extra' ? await proModels() : [];
       if (mode === 'plan') return send(res, 200, { plan, notice: config.notice, google: DB ? process.env.GOOGLE_CLIENT_ID || '' : '', models: [...rules.models.map(id => ({ id, name: NAMES[id] })), ...external(plan).map(({ id, name }) => ({ id, name })), ...others] });
       if (['register', 'login', 'google', 'load', 'save', 'logout'].includes(mode)) {
         return await account(req, res, { mode, login, password, credential, token, data });
@@ -431,7 +459,7 @@ http.createServer((req, res) => {
       const ext = !photo && external(plan).find(m => m.id === model);
       const name = photo ? 'qwen' : rules.models.includes(model) ? model : rules.models[0];
       const request = { stream: true, ...(model === 'llama' && { max_tokens: 1500 }), ...(model === 'gemma' && { max_tokens: 3000 }), ...(model === 'scout' && { max_tokens: 1500 }), model: ext ? ext.model : other ? model : MODELS[name], messages: [{ role: 'system', content: SYSTEM + (STYLES[style] || '') + (typeof memory === 'string' && memory ? '\nЧто ты помнишь о пользователе из прошлых чатов (используй, только когда к месту): ' + memory.slice(0, 4600) : '') }, ...clean] };
-      if (plan === 'pro' && !ext && !other && name === 'think') request.reasoning_effort = 'high';
+      if ((plan === 'pro' || plan === 'extra') && !ext && !other && name === 'think') request.reasoning_effort = 'high';
       if (lite && !photo) {
         Object.assign(request, { model: MODELS.fast, reasoning_effort: 'low' });
         request.messages[0].content += ' У пользователя слабый интернет: отвечай максимально кратко.';
